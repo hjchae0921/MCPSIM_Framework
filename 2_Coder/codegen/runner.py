@@ -53,6 +53,7 @@ def run(folder, backend=None):
     sources = snapshot["templates"]
     stage_dir = None
     session = None
+    accepted_solve = None
 
     def update(**fields):
         status.update(fields, updated_at=time.time())
@@ -146,7 +147,10 @@ def run(folder, backend=None):
                     (stage_dir / f"attempt_{attempt}.stdout.txt").write_text(stdout)
                     (stage_dir / f"attempt_{attempt}.stderr.txt").write_text(stderr)
 
-                if stage == "solve":
+                if not code.strip():
+                    # No source came back: report it to the coder instead of running nothing.
+                    passed, error = False, "empty response: no source code was returned for this stage."
+                elif stage == "solve":
                     from codegen.session import Session
 
                     combined = stage_dir / f"solve_{attempt}.py"
@@ -157,6 +161,7 @@ def run(folder, backend=None):
                             stage_dir / f"process_{attempt}",
                             replay_timeout=config["execution_timeout_seconds"],
                         )
+                        accepted_solve = combined
                         passed, error = True, ""
                     except Exception as failure:
                         passed, error = False, str(failure)
@@ -166,18 +171,37 @@ def run(folder, backend=None):
                     executed = stage_dir / f"export_{attempt}.py"
                     suffix = (
                         "\nfrom codegen.results import save_fields as _save_fields, export_unknowns as _export\n"
-                        f"_save_fields(globals().get('postprocess_fields'), {cards[stage]['unknowns']!r}, "
+                        "from codegen.results import collect_vtk_fields as _collect\n"
+                        f"_save_fields(_collect({cards[stage]['unknowns']!r}, POSTPROCESS_OUTPUT_DIR), "
+                        f"{cards[stage]['unknowns']!r}, "
                         "__import__('pathlib').Path(POSTPROCESS_OUTPUT_DIR) / 'fields')\n"
                         f"_export(globals(), {snapshot!r}, __import__('pathlib').Path(POSTPROCESS_OUTPUT_DIR))\n"
                     )
                     executed.write_text(code + suffix)
-                    response = session.execute(
-                        executed,
-                        folder / "results",
-                        stage_dir / f"response_{attempt}.json",
-                        timeout=120,
-                    )
-                    passed, error = response["status"] == "executed", response.get("error") or ""
+                    for stale in (folder / "results").glob("*"):
+                        if stale.suffix in {".pvd", ".pvtu", ".vtu"}:
+                            stale.unlink()
+                    try:
+                        response = session.execute(
+                            executed,
+                            folder / "results",
+                            stage_dir / f"response_{attempt}.json",
+                            timeout=120,
+                        )
+                        passed, error = response["status"] == "executed", response.get("error") or ""
+                    except (RuntimeError, TimeoutError) as failure:
+                        # A native crash leaves no traceback; restore the solved state and report it.
+                        passed = False
+                        error = (
+                            "Postprocessing terminated the solve process without a Python"
+                            f" traceback: {failure}"
+                        )
+                        session.close()
+                        session = Session(
+                            [accepted_solve],
+                            stage_dir / f"process_restart_{attempt}",
+                            replay_timeout=config["execution_timeout_seconds"],
+                        )
                 else:
                     passed, error = C.run_code(code, stage, output=output)
                 (stage_dir / f"attempt_{attempt}.error.txt").write_text(error)

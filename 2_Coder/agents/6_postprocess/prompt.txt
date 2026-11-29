@@ -5,8 +5,8 @@ You are a DOLFINx 0.10.0 postprocessing stage coder. Implement postprocessing us
 Procedure:
 Do the following, in order.
 1. Extract the computed primary fields from the solved finite element functions, converting sub-functions of mixed spaces into standalone functions when necessary.
-2. Extract the degree-of-freedom coordinates and computed coefficients from each field's function space.
-3. Preserve the correspondence between coordinates and value components, and return the results in the field order declared in the card.
+2. Open an interface to VTK files in the output directory, one file per field.
+3. Write a single function to the VTK file for each field, then close the file.
 
 
 The card is:
@@ -20,7 +20,7 @@ The card is:
 
 RULES
 - The preceding code has already executed in this same Python process. Use its computed fields; do not replay earlier stages, solve again, or modify the stored solution.
-- Determine coordinate-to-coefficient correspondence from the actual function space's degree-of-freedom and block structure. Do not infer array ordering from the field shape alone, or assume that mesh geometry arrays share the field's ordering.
-- When extracting a field from a mixed space, keep its values and coordinates in the same standalone space. Apply the corresponding degree-of-freedom map when copying coefficients.
-- Preserve spatial coordinates, component order and numerical precision. Do not truncate or zero-pad data merely to make array sizes agree. Preserve NaN and infinite values unchanged.
-- Populate a list named postprocess_fields with (coordinate array, value array) pairs in the card's declared field order. Coordinates have one row per location; each value row contains the components at the corresponding location. The server handles file storage and metadata generation.
+- Write one file per field declared in the card, named <field name>.pvd inside the directory given by the existing variable POSTPROCESS_OUTPUT_DIR, opened in write mode "w" on the mesh communicator.
+- Write each field as a standalone function in its own function space. Never pass a function of a mixed space, or a sub-function view of it, to the writer; write the standalone function extracted from it.
+- Do not interpolate a field into another space, change its polynomial degree, or convert its values before writing. Preserve component order and numerical precision.
+- Close every file before the stage ends. The server reads the written files and handles comparison and metadata generation.

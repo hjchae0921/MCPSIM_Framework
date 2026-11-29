@@ -209,6 +209,51 @@ def export_unknowns(namespace, snapshot, folder):
         write_manifest(folder, report)
 
 
+def collect_vtk_fields(unknowns, folder):
+    """Read the coder's one-file-per-field VTK output as (coordinates, values) pairs."""
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    from vtkmodules.vtkIOXML import vtkXMLUnstructuredGridReader
+
+    folder = Path(folder)
+    fields = []
+    for unknown in unknowns:
+        name = unknown["name"]
+        if not (folder / f"{name}.pvd").is_file():
+            raise ValueError(f"Field {name!r}: expected the file {name}.pvd in POSTPROCESS_OUTPUT_DIR.")
+        pieces = sorted(folder.glob(f"{name}_p*_*.vtu"))
+        if len(pieces) != 1:
+            raise ValueError(
+                f"Field {name!r}: expected one written step from one process, found"
+                f" {len(pieces)} .vtu files."
+            )
+        reader = vtkXMLUnstructuredGridReader()
+        reader.SetFileName(str(pieces[0]))
+        reader.Update()
+        grid = reader.GetOutput()
+        data = grid.GetPointData()
+        arrays = [
+            data.GetArrayName(i)
+            for i in range(data.GetNumberOfArrays())
+            if not (data.GetArrayName(i) or "").startswith("vtk")
+        ]
+        if grid.GetNumberOfPoints() == 0 or len(arrays) != 1:
+            raise ValueError(
+                f"Field {name!r}: {name}.pvd must hold exactly one point-wise function, found"
+                f" {arrays}."
+            )
+        points = np.array(vtk_to_numpy(grid.GetPoints().GetData()), dtype=np.float64)
+        values = np.array(vtk_to_numpy(data.GetArray(arrays[0])))
+        components = int(np.prod(unknown["shape"])) if unknown["shape"] else 1
+        values = values.reshape(len(points), -1)
+        if values.shape[1] != components:
+            raise ValueError(
+                f"Field {name!r}: the written function has {values.shape[1]} components per"
+                f" point, the card declares {components}."
+            )
+        fields.append((points, values.astype(np.result_type(values.dtype, np.float64))))
+    return fields
+
+
 def save_fields(fields, unknowns, output):
     if not isinstance(fields, list) or len(fields) != len(unknowns):
         raise ValueError(
