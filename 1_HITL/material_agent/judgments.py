@@ -6,7 +6,7 @@ from common.schema import Record, Text, Number, Vector, Matrix, Region, region_k
 from copy import deepcopy
 from enum import Enum
 import json
-from common.units import convert_length
+from common.units import check_unit
 from common.provenance import decided, mark, material_fields, reconcile
 
 
@@ -150,7 +150,7 @@ def assessment_model(formulation, summary):
         label=(Text, ...),
         description=(
             Text,
-            Field(description="Explain the assumptions and applicability in English."),
+            Field(description="Explain the assumptions and applicability in Korean."),
         ),
         updates=(
             Annotated[list[Patch], Field(min_length=1)],
@@ -176,7 +176,7 @@ def assessment_model(formulation, summary):
         fields=(Annotated[list[Literal["regions", "value", "unit"]], Field(min_length=1)], ...),
         explanation=(
             Text,
-            Field(description="Ask only about the missing material information, in English."),
+            Field(description="Ask only about the missing material information, in Korean."),
         ),
         options=(Annotated[list[Candidate], Field(min_length=1, max_length=2)] | None, ...),
     )
@@ -253,9 +253,9 @@ def binding_at(assessment, parameter, index):
 
 def assemble_draft(assessment, summary):
     registry = volumes(summary)
-    rows, notes, assigned = [], [], set()
+    rows, assigned = [], set()
     for name, bindings in assessment["card"]["constitutive_parameters"].items():
-        for index, binding in enumerate(bindings):
+        for binding in bindings:
             ids = binding["regions"]
             if ids is not None and len(set(ids)) != len(ids):
                 raise ValueError("Material volume references must be distinct.")
@@ -267,11 +267,11 @@ def assemble_draft(assessment, summary):
                             "Assignments of the same material parameter must not overlap."
                         )
                     assigned.add((name, tag))
-            value, unit, note = convert_length(binding["value"], binding["unit"], summary)
-            rows.append({"name": name, "regions": regions, "value": value, "unit": unit})
-            if note:
-                notes.append({"name": name, "binding": index, **note})
-    return {"constitutive_parameters": rows}, notes
+            check_unit(binding["unit"], summary, name)
+            rows.append(
+                {"name": name, "regions": regions, "value": binding["value"], "unit": binding["unit"]}
+            )
+    return {"constitutive_parameters": rows}
 
 
 def missing_fields(assessment):
@@ -411,7 +411,7 @@ def evaluate(assessment, formulation, summary, allow_generic=False, field_status
     assessment = Reply.model_validate_json(json.dumps({"response": assessment})).model_dump(
         mode="json", by_alias=True
     )["response"]
-    draft, notes = assemble_draft(assessment, summary)
+    draft = assemble_draft(assessment, summary)
     missing = missing_fields(assessment)
     for item in assessment["ambiguities"]:
         binding_at(assessment, item["parameter"], item["binding"])
@@ -440,7 +440,7 @@ def evaluate(assessment, formulation, summary, allow_generic=False, field_status
     )
     if not missing and chosen is None:
         card = check_card(draft, formulation, summary)
-        return {"proposed_card": card, "explanation": describe_card(card)}, assessment, draft, notes
+        return {"proposed_card": card, "explanation": describe_card(card)}, assessment, draft
     if chosen is None:
         if not allow_generic:
             raise ValueError(
@@ -449,12 +449,12 @@ def evaluate(assessment, formulation, summary, allow_generic=False, field_status
             )
         question = {
             "question_type": "input",
-            "question": "Provide the remaining material values, units, or volume assignments.",
+            "question": "남은 물성값과 단위 또는 적용할 체적 영역을 알려 주세요.",
             "targets": [target(*p) for p in sorted(missing)],
             "options": [],
             "draft_card": draft,
         }
-        return question, assessment, draft, notes
+        return question, assessment, draft
     index, item = chosen
     options = []
     question_fields = {
@@ -466,6 +466,7 @@ def evaluate(assessment, formulation, summary, allow_generic=False, field_status
     for option_index, candidate in enumerate(item["options"] or []):
         try:
             updated = apply_candidate(assessment, candidate, field_status)
+            assemble_draft(updated, summary)
             if not any(
                 patch["parameter"] == member["parameter"]
                 and patch["binding"] == member["binding"]
@@ -482,7 +483,6 @@ def evaluate(assessment, formulation, summary, allow_generic=False, field_status
             if allow_generic:
                 continue
             raise
-        _, candidate_notes = assemble_draft(updated, summary)
         for patch in candidate["updates"]:
             for key in FIELDS:
                 field = patch["parameter"], patch["binding"], key
@@ -496,7 +496,7 @@ def evaluate(assessment, formulation, summary, allow_generic=False, field_status
                 continue
             seen.add(key)
             raw = binding_at(updated, *key)
-            value, unit, _ = convert_length(raw["value"], raw["unit"], summary)
+            value, unit = raw["value"], raw["unit"]
             if value is not None and unit is not None:
                 region_names = ", ".join(volumes(summary)[r]["name"] for r in raw["regions"] or [])
                 values.append(
@@ -516,12 +516,6 @@ def evaluate(assessment, formulation, summary, allow_generic=False, field_status
                 "candidate_index": option_index,
             }
         )
-        updated_keys = {(patch["parameter"], patch["binding"]) for patch in candidate["updates"]}
-        notes.extend(
-            {"option_index": option_index, **note}
-            for note in candidate_notes
-            if (note["name"], note["binding"]) in updated_keys
-        )
     kind = (
         "recommendation" if any(o["values"] for o in options) else "choice" if options else "input"
     )
@@ -533,7 +527,7 @@ def evaluate(assessment, formulation, summary, allow_generic=False, field_status
         "ambiguity_index": index,
         "draft_card": draft,
     }
-    return question, assessment, draft, notes
+    return question, assessment, draft
 
 
 def provider_reply(turn, formulation, summary):

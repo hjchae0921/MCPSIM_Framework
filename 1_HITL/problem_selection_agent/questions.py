@@ -22,38 +22,38 @@ def fixed_values():
 
 QUESTIONS = {
     "problem.linearity": (
-        "How should linearity be specified?",
+        "어떤 선형성을 가정할까요?",
         (
-            ("Linear", "Use governing equations that are linear in the unknowns."),
-            ("Nonlinear", "Include nonlinear effects, such as material or kinematic nonlinearity."),
+            ("선형", "미지수에 대해 선형인 지배방정식을 사용합니다."),
+            ("비선형", "재료 비선형성이나 기하 비선형성 등을 고려합니다."),
         ),
     ),
     "problem.time_dependence": (
-        "Should the problem depend on physical time?",
+        "시간에 따른 변화를 고려할까요?",
         (
-            ("Time-independent", "Do not model physical time evolution or rate effects."),
-            ("Time-dependent", "Include physical time evolution or rate effects."),
+            ("시간 독립", "시간에 따른 변화와 속도 효과를 제외합니다."),
+            ("시간 의존", "시간에 따른 변화나 속도 효과를 고려합니다."),
         ),
     ),
     "problem.history_dependence": (
-        "Should material history be considered?",
+        "재료의 이력을 고려할까요?",
         (
             (
-                "History-independent",
-                "Determine the material response from the current state alone.",
+                "이력 독립",
+                "현재 상태로 재료의 응답을 결정합니다.",
             ),
             (
-                "History-dependent",
-                "Include the influence of previous deformation or internal states.",
+                "이력 의존",
+                "이전 변형이나 내부 상태가 재료 응답에 미치는 영향을 고려합니다.",
             ),
         ),
     ),
     "problem.coupling.type": (
-        "How should the physical fields be coupled?",
+        "물리장 사이의 연성은 어떻게 설정할까요?",
         (
-            ("Single physics", "Use a single physical problem."),
-            ("One-way multiphysics", "Pass effects to downstream fields without feedback."),
-            ("Fully coupled multiphysics", "Include feedback between the unknown fields."),
+            ("단일 물리", "한 종류의 물리 문제를 해석합니다."),
+            ("단방향 연성", "한 물리장의 해를 다른 물리장의 입력으로 전달합니다."),
+            ("양방향 연성", "미지의 물리장들이 서로 영향을 주고받습니다."),
         ),
     ),
 }

@@ -11,3 +11,5 @@ RULES
 - Use parameters according to their classified boundary terms. Determine Dirichlet constraints separately from Neumann and Robin inputs; volume sources belong to volume regions.
 - Constrain only the fields and components that physically require Dirichlet conditions. A tagged surface does not by itself require a constraint.
 - Resolve condition use and physical application here. Leave numerical values, units, solver settings, and code to later stages.
+
+Use Korean for user-facing questions, explanations, and option labels. Preserve schema keys, enum values, field identifiers, units, and LaTeX.

@@ -148,6 +148,10 @@ class CodegenService:
             (folder / "input").mkdir()
             shutil.copy2(mesh_path, folder / "input/mesh.msh")
             cards["mesh"]["mesh"]["path"] = str(folder / "input/mesh.msh")
+            write_json(folder / "report_context.json", {
+                "initial_request": state.get("initial_request"),
+                "governing_equations": state["formulation"].get("governing_equations"),
+            })
             sources = templates()
             for stage, _ in STAGES:
                 (folder / "cards").mkdir(exist_ok=True)
@@ -232,6 +236,32 @@ class CodegenService:
                     message="The execution process was interrupted. Please check runner.log.",
                 )
                 write_json(path, value)
+
+    def replay_graph(self, session_id, run_id, stage, digest):
+        """Re-rank an archived stage for display without changing its original artifacts."""
+        from knowledge_graph.retrieval import ASSETS, GraphRetriever, sha
+        import numpy as np
+
+        for number, (name, _) in enumerate(STAGES, 1):
+            if name == stage:
+                break
+        else:
+            raise CodegenError("알 수 없는 코드 생성 단계입니다.", 404)
+        if digest != sha(ASSETS / "api_graph.json"):
+            raise CodegenError("요청한 공통 KG 버전을 사용할 수 없습니다.", 409)
+        path = self.artifact(session_id, run_id, f"{number}_{name}/retrieval.json")
+        queries = [row["query"] for row in json.loads(path.read_text())["queries"]]
+        retriever = GraphRetriever.load()
+        extra = {}
+        archive = ASSETS / "legacy/procedure_embeddings.npz"
+        if archive.is_file() and any(q not in retriever.query_vectors for q in queries):
+            with np.load(archive, allow_pickle=False) as old:
+                extra = dict(zip(old["texts"].tolist(), old["vectors"], strict=True))
+        if any(q not in retriever.query_vectors and q not in extra for q in queries):
+            raise CodegenError("이 실행의 검색문 임베딩이 없어 공통 KG로 재검색할 수 없습니다.", 409)
+        result = retriever.retrieve(queries, query_vectors={q: extra[q] for q in queries
+                                                            if q not in retriever.query_vectors})
+        return {"ids": result.original_ids, "queries": result.rankings}
 
     def get(self, session_id, run_id):
         folder = self.path(session_id, run_id)

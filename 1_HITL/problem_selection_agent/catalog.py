@@ -13,7 +13,7 @@ from .spec import canonical, normalized
 
 def check_formulation(value, spec, *, allow_legacy=False):
     model = StoredFormulation if allow_legacy else Formulation
-    result = model.model_validate(value).model_dump(exclude_unset=allow_legacy)
+    result = model.model_validate(value).model_dump(exclude_unset=True)
     forms = result["weak_form"]
     if not forms or {form["field"] for form in forms} != set(spec["problem"]["unknowns"]):
         raise ValueError("Weak-form fields must match the approved primary unknowns.")

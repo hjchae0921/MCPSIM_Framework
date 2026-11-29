@@ -5,7 +5,7 @@ Propose suitable spaces for the primary unknowns and any required internal state
 Procedure:
 1. Read the approved unknowns and formulation to identify field roles, value shapes, and any internal states that require storage.
 2. Fill the element family and degree for each field using a defensible default consistent with the formulation and user preferences.
-3. Return the field judgments and genuine ambiguities with an English explanation of the choices and assumptions. The server handles clarification and final approval.
+3. Return the field judgments and genuine ambiguities with a Korean explanation of the choices and assumptions. The server handles clarification and final approval.
 
 RULES
 - Match value shapes, continuity, and spaces to the physical roles, approved dimension, and variational requirements.
@@ -23,3 +23,5 @@ RULES
 
 [Approved formulation relevant to function spaces]
 {{CONFIRMED_FORMULATION_JSON}}
+
+Use Korean for user-facing questions, explanations, and option labels. Preserve schema keys, enum values, field identifiers, units, and LaTeX.

@@ -33,8 +33,14 @@ APPROVED_KEYS = (
 )
 
 
+def coder_formulation(formulation):
+    return {k: deepcopy(v) for k, v in formulation.items() if k != "governing_equations"}
+
+
 def source_signature(state):
     value = {key: state.get(key) for key in APPROVED_KEYS}
+    if value["formulation"] is not None:
+        value["formulation"] = coder_formulation(value["formulation"])
     value["mesh"] = state["mesh"]
     return hashlib.sha256(
         json.dumps(value, ensure_ascii=False, sort_keys=True).encode()
@@ -117,7 +123,7 @@ def split(state, mesh_path):
             "The boundary value card contains values different from the approved requirements."
             " Please review it again."
         )
-    formulation = deepcopy(state["formulation"])
+    formulation = coder_formulation(state["formulation"])
     fields = [{k: u[k] for k in ("name", "quantity", "shape")} for u in fs["unknowns"]]
     if {f["field"] for f in formulation.get("weak_form") or []} != {u["name"] for u in fields}:
         raise ValueError("An approved weak form is required for every unknown field.")

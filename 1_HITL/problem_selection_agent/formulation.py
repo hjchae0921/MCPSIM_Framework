@@ -64,6 +64,7 @@ class BoundaryParameter(Parameter):
 
 
 class Formulation(Record):
+    governing_equations: Annotated[list[Equation], Field(min_length=1)] | None = None
     weak_form: Annotated[list[LinearWeakForm | NonlinearWeakForm], Field(min_length=1)] | None
     kinematics: Annotated[list[Equation], Field(min_length=1)] | None
     constitutive: Annotated[list[Equation], Field(min_length=1)] | None
@@ -93,6 +94,10 @@ class Formulation(Record):
         return self
 
 
+class GeneratedFormulation(Formulation):
+    governing_equations: Annotated[list[Equation], Field(min_length=1)]
+
+
 class StoredBoundaryParameter(Parameter):
     """Read earlier library records without guessing their missing classification."""
 
@@ -109,13 +114,13 @@ class FormulationReview(Record):
         Field(
             min_length=1,
             description=(
-                "An English paragraph answering the expert or explaining revisions and their"
+                "A Korean paragraph answering the expert or explaining revisions and their"
                 " reasons."
             ),
         ),
     ]
     formulation: Annotated[
-        Formulation | None,
+        GeneratedFormulation | None,
         Field(
             description=(
                 "The complete revised formulation, or null to preserve the current draft when only"
@@ -131,6 +136,6 @@ def output_format():
         "json_schema": {
             "name": "physics_formulation",
             "strict": True,
-            "schema": Formulation.model_json_schema(),
+            "schema": GeneratedFormulation.model_json_schema(),
         },
     }
