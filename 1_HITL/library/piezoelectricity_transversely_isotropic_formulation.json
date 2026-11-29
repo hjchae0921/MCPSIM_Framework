@@ -1,0 +1,131 @@
+{
+  "problem": {
+    "type": "piezoelectricity",
+    "unknowns": [
+      "displacement",
+      "electric_potential"
+    ],
+    "linearity": "linear",
+    "time_dependence": "independent",
+    "history_dependence": false,
+    "dimension": 3,
+    "coupling": {
+      "type": "multi_physics_fully_coupled",
+      "dependencies": [
+        {
+          "from": "electric_potential",
+          "to": "displacement"
+        },
+        {
+          "from": "displacement",
+          "to": "electric_potential"
+        }
+      ]
+    }
+  },
+  "materials": [
+    {
+      "constitutive_models": [
+        {
+          "model": "linear_piezoelectric",
+          "fields": [
+            "displacement",
+            "electric_potential"
+          ],
+          "symmetry": "transversely_isotropic"
+        }
+      ]
+    }
+  ],
+  "formulation": {
+    "weak_form": [
+      {
+        "field": "displacement",
+        "unknown": "\\mathbf u",
+        "test_function": "\\mathbf v",
+        "type": "linear",
+        "bilinear_form": "a_u((\\mathbf u,\\phi),\\mathbf v)=\\int_\\Omega\\varepsilon(\\mathbf v):[\\mathbb C:\\varepsilon(\\mathbf u)+\\mathbf e^T\\nabla\\phi]\\,dV",
+        "linear_form": "L_u(\\mathbf v)=\\int_\\Omega\\mathbf b\\cdot\\mathbf v\\,dV+\\int_{\\Gamma_{u,N}}\\bar{\\mathbf t}\\cdot\\mathbf v\\,dS"
+      },
+      {
+        "field": "electric_potential",
+        "unknown": "\\phi",
+        "test_function": "\\eta",
+        "type": "linear",
+        "bilinear_form": "a_\\phi((\\mathbf u,\\phi),\\eta)=\\int_\\Omega\\nabla\\eta\\cdot[\\mathbf e:\\varepsilon(\\mathbf u)-\\kappa\\nabla\\phi]\\,dV",
+        "linear_form": "L_\\phi(\\eta)=\\int_{\\Gamma_{\\phi,N}}\\bar d_n\\eta\\,dS-\\int_\\Omega\\rho_f\\eta\\,dV"
+      }
+    ],
+    "kinematics": [
+      "\\varepsilon=\\operatorname{sym}\\nabla\\mathbf u,\\quad\\mathbf E=-\\nabla\\phi",
+      "\\varepsilon_V=[\\varepsilon_{xx},\\varepsilon_{yy},\\varepsilon_{zz},2\\varepsilon_{yz},2\\varepsilon_{xz},2\\varepsilon_{xy}]^T"
+    ],
+    "constitutive": [
+      "\\sigma_V=\\mathbf C\\varepsilon_V-\\mathbf e^T\\mathbf E,\\quad\\mathbf D=\\mathbf e\\varepsilon_V+\\kappa\\mathbf E",
+      "\\mathbf C=\\begin{bmatrix}c_{11}&c_{12}&c_{13}&0&0&0\\\\c_{12}&c_{11}&c_{13}&0&0&0\\\\c_{13}&c_{13}&c_{33}&0&0&0\\\\0&0&0&c_{44}&0&0\\\\0&0&0&0&c_{44}&0\\\\0&0&0&0&0&(c_{11}-c_{12})/2\\end{bmatrix}",
+      "\\mathbf e=\\begin{bmatrix}0&0&0&0&e_{15}&0\\\\0&0&0&e_{15}&0&0\\\\e_{31}&e_{31}&e_{33}&0&0&0\\end{bmatrix},\\quad\\boldsymbol\\kappa=\\kappa\\mathbf I",
+      "1\\ \\mathrm{mC}\\,\\mathrm V=1\\ \\mathrm N\\,\\mathrm{mm}",
+      "\\boldsymbol\\sigma\\mathbf n|_{\\Gamma_{u,N}}=\\bar{\\mathbf t},\\quad\\mathbf D\\cdot\\mathbf n|_{\\Gamma_{\\phi,N}}=\\bar d_n,\\quad\\nabla\\cdot\\mathbf D=\\rho_f"
+    ],
+    "constitutive_parameters": [
+      {
+        "name": "c11",
+        "symbol": "c_{11}"
+      },
+      {
+        "name": "c12",
+        "symbol": "c_{12}"
+      },
+      {
+        "name": "c13",
+        "symbol": "c_{13}"
+      },
+      {
+        "name": "c33",
+        "symbol": "c_{33}"
+      },
+      {
+        "name": "c44",
+        "symbol": "c_{44}"
+      },
+      {
+        "name": "e31",
+        "symbol": "e_{31}"
+      },
+      {
+        "name": "e33",
+        "symbol": "e_{33}"
+      },
+      {
+        "name": "e15",
+        "symbol": "e_{15}"
+      },
+      {
+        "name": "permittivity",
+        "symbol": "\\kappa"
+      }
+    ],
+    "boundary_parameters": [
+      {
+        "name": "prescribed_traction",
+        "symbol": "\\bar{\\mathbf t}",
+        "kind": "neumann"
+      },
+      {
+        "name": "prescribed_outward_electric_displacement",
+        "symbol": "\\bar d_n",
+        "kind": "neumann"
+      }
+    ],
+    "source_parameters": [
+      {
+        "name": "body_force",
+        "symbol": "\\mathbf b"
+      },
+      {
+        "name": "free_charge_density",
+        "symbol": "\\rho_f"
+      }
+    ]
+  }
+}
