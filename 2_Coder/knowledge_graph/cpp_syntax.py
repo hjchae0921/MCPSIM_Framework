@@ -683,6 +683,20 @@ class CppSource:
                         "new_",
                     }:
                         name, callable_node = "__init__", args[0]
+                argument_names = []
+                for extra in args:
+                    values_node = (
+                        extra.child_by_field_name("arguments")
+                        if extra.type == "call_expression"
+                        else None
+                    )
+                    if values_node is None or not values_node.named_children:
+                        continue
+                    base, _ = split_type(self.text(file, extra.child_by_field_name("function")))
+                    if self.framework(base, file) and base.rsplit("::", 1)[-1] == "arg":
+                        literal = self.value(values_node.named_children[0], file, env)
+                        if literal and literal[0] == "string":
+                            argument_names.append(literal[1])
                 proof = {
                     "file": file["path"],
                     "line": field.start_point.row + 1,
@@ -730,6 +744,8 @@ class CppSource:
                             "reason": "python_type_mapping_unresolved",
                             "types": types,
                             "unresolved_types": [t for t, v in zip(types, values) if v is None],
+                            "partial_inputs": values,
+                            "argument_names": argument_names,
                         }
                     )
                     continue
@@ -747,6 +763,7 @@ class CppSource:
                         "return_value": return_value,
                         "cpp_parameter_types": types,
                         "cpp_return_type": returns,
+                        "argument_names": argument_names,
                     }
                 )
         # Report registrations outside successfully propagated module contexts too.

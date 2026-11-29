@@ -8,7 +8,7 @@ import urllib.request
 
 import numpy as np
 
-from .binding_analysis import add_export_metadata, enrich_graph
+from .binding_analysis import add_export_metadata, enrich_graph, lift_native_interface
 from .retrieval import MODEL
 from .demo_flow import augment_from_demos
 from .graph_view import normalize_graph, project, validate
@@ -64,6 +64,7 @@ def build(source, output):
     graph, _, _ = augment(builder, graph, analysis)
     graph, _, _, _ = augment_from_demos(builder, graph, source / "demos")
     graph, _ = enrich_graph(builder, graph, source)
+    graph, lifted = lift_native_interface(builder, graph, source)
     graph, _ = add_export_metadata(builder, graph, source)
     graph, names, _ = normalize_graph(graph)
     graph, _ = project(graph)
@@ -72,7 +73,7 @@ def build(source, output):
     output.mkdir(parents=True, exist_ok=True)
     write(output / "api_graph.json", graph)
     write(output / "api_names.json", names)
-    print(json.dumps({"nodes": len(graph["nodes"]), "edges": len(graph["edges"])}))
+    print(json.dumps({"nodes": len(graph["nodes"]), "edges": len(graph["edges"]), "lifted": lifted}))
 
 
 def embed(output):

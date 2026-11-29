@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import ast
+import re
 from collections import defaultdict
 from copy import deepcopy
 import json
 
-from .cpp_syntax import CppSource
+from .cpp_syntax import CppSource, split_type
 from pathlib import Path
 
 
@@ -335,6 +336,161 @@ def enrich_graph(builder, graph, source):
         "structural_inventory": syntax.report,
         "scope": "Registration-grammar and source-declaration analysis over the full input corpus. Direct Python forwarding only; unresolved and non-exhaustive paths remain explicit.",
     }
+
+
+def custom_casters(source):
+    """Python types accepted by hand-written nanobind casters in the binding headers.
+
+    A ``type_caster<T>`` that checks ``PyMPI<Name>_Type`` accepts ``mpi4py.MPI.<Name>``.
+    """
+    result = {}
+    for path in sorted((source / "wrappers").rglob("*.h")):
+        text = path.read_text(errors="ignore")
+        for match in re.finditer(r"type_caster<\s*([\w:]+)\s*>", text):
+            body = text[match.end() : text.find("\n};", match.end())]
+            accepted = sorted(set(re.findall(r"&PyMPI(\w+)_Type", body)))
+            if len(accepted) == 1:
+                result[match.group(1).rsplit("::", 1)[-1]] = "mpi4py.MPI." + accepted[0]
+    return result
+
+
+def declared_comment(source, owner, member):
+    """The documentation comment directly above a member declaration of a C++ class."""
+    name = owner.rsplit("::", 1)[-1]
+    for path in sorted((source / "cpp_declarations").rglob("*.h")):
+        text = path.read_text(errors="ignore")
+        start = re.search(r"\bclass\s+%s\b[^;{]*\{" % re.escape(name), text)
+        if not start:
+            continue
+        found = re.search(
+            r"((?:[ \t]*///[^\n]*\n)+)[ \t]*(?:[\w:<>,&\* \t]*[ \t])?%s[ \t]*\(" % re.escape(member),
+            text[start.end() :],
+        )
+        if found:
+            lines = [line.strip().lstrip("/").strip() for line in found.group(1).splitlines()]
+            return " ".join(line for line in lines if line)
+    return ""
+
+
+def lift_native_interface(builder, graph, source):
+    """Expose what a public class takes over from its single bound C++ base.
+
+    Only two things are lifted, both read from the binding registration: the constructor when
+    the Python class declares none, and bound methods the class itself calls on ``self`` without
+    defining them. Inputs must be expressible in public Python types.
+    """
+    syntax = CppSource(source)
+    names, _, native = class_mapping(builder, syntax)
+    records, unresolved = syntax.records(names)
+    casters = custom_casters(source)
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    lifted = []
+
+    def inputs(record):
+        types = record.get("cpp_parameter_types") or record.get("types") or []
+        values = record.get("inputs") or record.get("partial_inputs") or []
+        result = []
+        for cpp, value in zip(types, values):
+            if value is None:
+                short = split_type(cpp)[0].rsplit("::", 1)[-1]
+                value = {"type": casters[short]} if short in casters else None
+            if value is None or "dolfinx.cpp." in value["type"]:
+                return None
+            result.append(value["type"])
+        return result if len(result) == len(types) else None
+
+    def arguments(api, record, types):
+        argument_names = record.get("argument_names") or []
+        if len(argument_names) != len(types):
+            return False
+        for position, (name, annotation) in enumerate(zip(argument_names, types)):
+            identity = f"{api}::arg:0:{name}"
+            graph["nodes"].append(
+                {
+                    "id": identity,
+                    "kind": "argument",
+                    "name": name,
+                    "position": position,
+                    "parameter_kind": "positional_or_keyword",
+                    "required": True,
+                    "annotation": annotation,
+                }
+            )
+            graph["edges"].append(
+                {"kind": "HAS_ARGUMENT", "src": api, "dst": identity, "signature": 0}
+            )
+        return True
+
+    for identity, (module, cls) in sorted(builder.definitions.items()):
+        if not isinstance(cls, ast.ClassDef):
+            continue
+        public = builder.canonical(identity)
+        node = nodes.get(public)
+        bases = {py_symbol(base, module, builder) for base in cls.bases} & set(native)
+        if node is None or node["kind"] != "class" or len(bases) != 1:
+            continue
+        base = next(iter(bases))
+        defined = {m.name for m in cls.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        if node.get("constructor") == "not_declared":
+            found = [
+                r
+                for r in records + unresolved
+                if r.get("owner_python") == base and r.get("binding") == "__init__"
+            ]
+            types = inputs(found[0]) if len(found) == 1 else None
+            if types is not None and arguments(public, found[0], types):
+                node["constructor"] = "public"
+                comment = declared_comment(source, native[base], native[base].rsplit("::", 1)[-1])
+                if comment and comment != node.get("description"):
+                    node["constructor_description"] = comment
+                builder.evidence.setdefault(public, {})["constructor_source"] = {
+                    "file": found[0]["file"],
+                    "line": found[0]["line"],
+                }
+                lifted.append(public + ".__init__")
+        called = {
+            n.func.attr
+            for n in ast.walk(cls)
+            if isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Attribute)
+            and isinstance(n.func.value, ast.Name)
+            and n.func.value.id == "self"
+        }
+        for name in sorted(called - defined):
+            api = public + "." + name
+            found = [
+                r
+                for r in records
+                if r.get("owner_python") == base
+                and r.get("binding") == name
+                and r.get("registration_kind") == "def"
+            ]
+            if name.startswith("_") or api in nodes or len(found) != 1:
+                continue
+            types = inputs(found[0])
+            returned = (found[0].get("return_value") or {}).get("type")
+            if types is None or not returned or "dolfinx.cpp." in returned:
+                continue
+            method = {"id": api, "kind": "method", "name": name}
+            comment = declared_comment(source, native[base], name)
+            if comment:
+                method["description"] = comment
+            graph["nodes"].append(method)
+            nodes[api] = method
+            if not arguments(api, found[0], types):
+                graph["nodes"].pop()
+                del nodes[api]
+                continue
+            graph["edges"].append({"kind": "HAS_MEMBER", "src": public, "dst": api})
+            graph["nodes"].append(
+                {"id": api + "::return:0", "kind": "return", "annotation": returned}
+            )
+            graph["edges"].append(
+                {"kind": "HAS_RETURN", "src": api, "dst": api + "::return:0", "signature": 0}
+            )
+            builder.evidence[api] = {"file": found[0]["file"], "line": found[0]["line"]}
+            lifted.append(api)
+    return graph, lifted
 
 
 def attach_binding_cases(graph, contracts):

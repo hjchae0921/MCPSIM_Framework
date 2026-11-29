@@ -1197,6 +1197,15 @@
       "role": "unchanged_dolfinx_source"
     },
     {
+      "file": "referenced_sources/python/dolfinx/io/utils.py",
+      "source_path": "python/dolfinx/io/utils.py",
+      "repository": "FEniCS/dolfinx",
+      "commit": "b8375fa9fb932cbfce43005eeb4a3d52293f428b",
+      "source": "https://github.com/FEniCS/dolfinx/blob/b8375fa9fb932cbfce43005eeb4a3d52293f428b/python/dolfinx/io/utils.py",
+      "sha256": "d17fb69509342c48fecd16b807db16be38b544fecda591110aa031586c647ac3",
+      "role": "unchanged_dolfinx_source"
+    },
+    {
       "file": "referenced_sources/python/dolfinx/mesh.py",
       "source_path": "python/dolfinx/mesh.py",
       "repository": "FEniCS/dolfinx",
