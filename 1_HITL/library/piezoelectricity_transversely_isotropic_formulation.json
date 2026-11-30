@@ -38,6 +38,12 @@
     }
   ],
   "formulation": {
+    "governing_equations": [
+      "-\\nabla\\cdot\\boldsymbol\\sigma=\\mathbf b\\quad \\text{in }\\Omega",
+      "\\nabla\\cdot\\mathbf D=\\rho_f\\quad \\text{in }\\Omega",
+      "\\mathbf u=\\bar{\\mathbf u}\\quad \\text{on }\\Gamma_{u,D},\\qquad \\boldsymbol\\sigma\\mathbf n=\\bar{\\mathbf t}\\quad \\text{on }\\Gamma_{u,N}",
+      "\\phi=\\bar\\phi\\quad \\text{on }\\Gamma_{\\phi,D},\\qquad \\mathbf D\\cdot\\mathbf n=\\bar d_n\\quad \\text{on }\\Gamma_{\\phi,N}"
+    ],
     "weak_form": [
       {
         "field": "displacement",

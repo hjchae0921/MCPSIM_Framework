@@ -40,6 +40,12 @@
     }
   ],
   "formulation": {
+    "governing_equations": [
+      "-\\nabla\\cdot\\boldsymbol{\\sigma}=\\boldsymbol{b}\\quad \\text{in }\\Omega",
+      "\\nabla\\cdot\\boldsymbol{q}=Q\\quad \\text{in }\\Omega,\\qquad \\boldsymbol{q}=-k\\nabla t",
+      "\\boldsymbol{u}=\\bar{\\boldsymbol{u}}\\quad \\text{on }\\Gamma_{u,D},\\qquad \\boldsymbol{\\sigma}\\boldsymbol{n}=\\bar{\\boldsymbol{\\tau}}\\quad \\text{on }\\Gamma_{u,N},\\qquad \\boldsymbol{\\sigma}\\boldsymbol{n}=-\\mathbf{K}_u\\left(\\boldsymbol{u}-\\boldsymbol{u}_{\\infty}\\right)\\quad \\text{on }\\Gamma_{u,R}",
+      "t=\\bar{t}\\quad \\text{on }\\Gamma_{t,D},\\qquad \\boldsymbol{q}\\cdot\\boldsymbol{n}=\\bar{q}\\quad \\text{on }\\Gamma_{t,N},\\qquad \\boldsymbol{q}\\cdot\\boldsymbol{n}=h\\left(t-t_{\\infty}\\right)\\quad \\text{on }\\Gamma_{t,R}"
+    ],
     "weak_form": [
       {
         "field": "u",

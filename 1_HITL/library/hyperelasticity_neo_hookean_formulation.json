@@ -32,6 +32,10 @@
     }
   ],
   "formulation": {
+    "governing_equations": [
+      "-\\nabla_0\\cdot\\mathbf P(\\mathbf F)=\\mathbf B\\quad \\text{in }\\Omega_0",
+      "\\mathbf u=\\bar{\\mathbf u}\\quad \\text{on }\\Gamma_{0,D},\\qquad \\mathbf P\\mathbf N=\\bar{\\mathbf T}\\quad \\text{on }\\Gamma_{0,N}"
+    ],
     "weak_form": [
       {
         "field": "displacement",

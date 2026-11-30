@@ -40,6 +40,12 @@
     }
   ],
   "formulation": {
+    "governing_equations": [
+      "-\\nabla\\cdot\\left(\\sigma_e\\nabla\\phi\\right)=0\\quad \\text{in }\\Omega",
+      "-\\nabla\\cdot\\left(k\\nabla T\\right)=\\sigma_e\\nabla\\phi\\cdot\\nabla\\phi+Q\\quad \\text{in }\\Omega",
+      "\\phi=\\bar\\phi\\quad \\text{on }\\Gamma_{\\phi,D},\\qquad \\mathbf J\\cdot\\mathbf n=\\bar j\\quad \\text{on }\\Gamma_{\\phi,N}",
+      "T=\\bar T\\quad \\text{on }\\Gamma_{T,D},\\qquad \\mathbf q\\cdot\\mathbf n=\\bar q\\quad \\text{on }\\Gamma_{T,N},\\qquad \\mathbf q\\cdot\\mathbf n=h\\left(T-T_\\infty\\right)\\quad \\text{on }\\Gamma_{T,R}"
+    ],
     "weak_form": [
       {
         "field": "electric_potential",

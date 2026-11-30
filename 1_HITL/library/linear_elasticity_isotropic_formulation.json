@@ -32,6 +32,10 @@
     }
   ],
   "formulation": {
+    "governing_equations": [
+      "-\\nabla\\cdot\\boldsymbol{\\sigma}(\\mathbf{u})=\\mathbf{b}\\quad \\text{in }\\Omega",
+      "\\mathbf{u}=\\bar{\\mathbf{u}}\\quad \\text{on }\\Gamma_D^u,\\qquad \\boldsymbol{\\sigma}(\\mathbf{u})\\mathbf{n}=\\bar{\\mathbf{t}}\\quad \\text{on }\\Gamma_N^u,\\qquad \\boldsymbol{\\sigma}(\\mathbf{u})\\mathbf{n}=-\\mathbf{K}_R\\left(\\mathbf{u}-\\mathbf{u}_R\\right)\\quad \\text{on }\\Gamma_R^u"
+    ],
     "weak_form": [
       {
         "field": "u",
