@@ -8,6 +8,7 @@ from boundary_condition_agent.mesh import read_mesh
 from codegen.cards import source_signature
 from codegen.runner import write_json
 from reporter_agent.agent import generate
+from reporter_agent.result_analysis import analyze
 from web.host import UserError
 
 
@@ -32,6 +33,15 @@ def cached_report(path):
     return None
 
 
+def with_result_analysis(codegen, report, cards, context, folder, language, cache):
+    """Attach the explanation of the reported contour once its VTK contour exists."""
+    if report.get("result_analysis"):
+        return report
+    report["result_analysis"] = analyze(codegen.selection.host, cards, context, folder, language)
+    write_json(cache, report)
+    return report
+
+
 def report_for_run(codegen, data):
     session_id = data.get("session_id")
     folder = codegen.path(session_id, data.get("run_id"))
@@ -45,11 +55,8 @@ def report_for_run(codegen, data):
     if status["status"] != "succeeded":
         raise UserError("해석 완료 후 보고서를 볼 수 있습니다.", 409)
     cache = folder / f"report.{language}.json"
-    if report := cached_report(cache):
-        return report
+    cards = json.loads((folder / "input.json").read_text())["cards"]
     with _generation_lock:
-        if report := cached_report(cache):
-            return report
         context_file = folder / "report_context.json"
         if context_file.is_file():
             context = json.loads(context_file.read_text())
@@ -59,7 +66,8 @@ def report_for_run(codegen, data):
                 raise UserError("이전 실행의 정식화 카드를 현재 세션과 대조할 수 없습니다.", 409)
             context = {"initial_request": state.get("initial_request"),
                        "governing_equations": state["formulation"].get("governing_equations")}
-        cards = json.loads((folder / "input.json").read_text())["cards"]
-        report = generate(codegen.selection.host, cards, context, folder, language)
-        write_json(cache, report)
-        return report
+        report = cached_report(cache)
+        if report is None:
+            report = generate(codegen.selection.host, cards, context, folder, language)
+            write_json(cache, report)
+        return with_result_analysis(codegen, report, cards, context, folder, language, cache)
