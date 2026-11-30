@@ -209,49 +209,102 @@ def export_unknowns(namespace, snapshot, folder):
         write_manifest(folder, report)
 
 
-def collect_vtk_fields(unknowns, folder):
-    """Read the coder's one-file-per-field VTK output as (coordinates, values) pairs."""
+def read_vtk_field(folder, unknown):
+    """Return (vtu path, array name, points, values) for one field of the coder's VTK output."""
     from vtkmodules.util.numpy_support import vtk_to_numpy
     from vtkmodules.vtkIOXML import vtkXMLUnstructuredGridReader
 
     folder = Path(folder)
-    fields = []
-    for unknown in unknowns:
-        name = unknown["name"]
-        if not (folder / f"{name}.pvd").is_file():
-            raise ValueError(f"Field {name!r}: expected the file {name}.pvd in POSTPROCESS_OUTPUT_DIR.")
-        pieces = sorted(folder.glob(f"{name}_p*_*.vtu"))
-        if len(pieces) != 1:
-            raise ValueError(
-                f"Field {name!r}: expected one written step from one process, found"
-                f" {len(pieces)} .vtu files."
-            )
-        reader = vtkXMLUnstructuredGridReader()
-        reader.SetFileName(str(pieces[0]))
-        reader.Update()
-        grid = reader.GetOutput()
-        data = grid.GetPointData()
-        arrays = [
-            data.GetArrayName(i)
-            for i in range(data.GetNumberOfArrays())
-            if not (data.GetArrayName(i) or "").startswith("vtk")
-        ]
-        if grid.GetNumberOfPoints() == 0 or len(arrays) != 1:
-            raise ValueError(
-                f"Field {name!r}: {name}.pvd must hold exactly one point-wise function, found"
-                f" {arrays}."
-            )
-        points = np.array(vtk_to_numpy(grid.GetPoints().GetData()), dtype=np.float64)
-        values = np.array(vtk_to_numpy(data.GetArray(arrays[0])))
-        components = int(np.prod(unknown["shape"])) if unknown["shape"] else 1
-        values = values.reshape(len(points), -1)
-        if values.shape[1] != components:
-            raise ValueError(
-                f"Field {name!r}: the written function has {values.shape[1]} components per"
-                f" point, the card declares {components}."
-            )
-        fields.append((points, values.astype(np.result_type(values.dtype, np.float64))))
-    return fields
+    name = unknown["name"]
+    if not (folder / f"{name}.pvd").is_file():
+        raise ValueError(f"Field {name!r}: expected the file {name}.pvd in POSTPROCESS_OUTPUT_DIR.")
+    pieces = sorted(folder.glob(f"{name}_p*_*.vtu"))
+    if len(pieces) != 1:
+        raise ValueError(
+            f"Field {name!r}: expected one written step from one process, found"
+            f" {len(pieces)} .vtu files."
+        )
+    reader = vtkXMLUnstructuredGridReader()
+    reader.SetFileName(str(pieces[0]))
+    reader.Update()
+    grid = reader.GetOutput()
+    data = grid.GetPointData()
+    arrays = [
+        data.GetArrayName(i)
+        for i in range(data.GetNumberOfArrays())
+        if not (data.GetArrayName(i) or "").startswith("vtk")
+    ]
+    if grid.GetNumberOfPoints() == 0 or len(arrays) != 1:
+        raise ValueError(
+            f"Field {name!r}: {name}.pvd must hold exactly one point-wise function, found"
+            f" {arrays}."
+        )
+    points = np.array(vtk_to_numpy(grid.GetPoints().GetData()), dtype=np.float64)
+    values = np.array(vtk_to_numpy(data.GetArray(arrays[0])))
+    components = int(np.prod(unknown["shape"])) if unknown["shape"] else 1
+    values = values.reshape(len(points), -1)
+    if values.shape[1] != components:
+        raise ValueError(
+            f"Field {name!r}: the written function has {values.shape[1]} components per"
+            f" point, the card declares {components}."
+        )
+    return pieces[0], arrays[0], points, values.astype(np.result_type(values.dtype, np.float64))
+
+
+def collect_vtk_fields(unknowns, folder):
+    """Read the coder's one-file-per-field VTK output as (coordinates, values) pairs."""
+    return [read_vtk_field(folder, unknown)[2:] for unknown in unknowns]
+
+
+def field_modes(values, shape):
+    """Scalar quantities shown for a field: the value, or the magnitude and each component.
+
+    Contour images, report views and report statistics all take their numbers from here, so a
+    report never describes a different quantity than the image it is placed under.
+    """
+    values = np.asarray(values).reshape(len(values), -1).real
+    count = prod(shape) if shape else 1
+    if count == 1:
+        return [("value", "Value", values[:, 0])]
+    return [("magnitude", "Magnitude", np.linalg.norm(values, axis=1))] + [
+        (f"component_{j}", f"Component {j}", values[:, j]) for j in range(count)
+    ]
+
+
+def vtk_manifest(snapshot, folder):
+    """Describe the coder's VTK files as the run's result fields for contours and reports."""
+    cards = snapshot["cards"]
+    folder = Path(folder)
+    report = {
+        "status": "exported",
+        "colormap": "coolwarm",
+        "geometry": "undeformed",
+        "source": "vtk_output",
+        "coordinate_unit": cards["mesh"]["mesh"].get("target_coordinate_unit"),
+        "value_units": "solver_values_without_conversion",
+        "fields": [],
+    }
+    for unknown in cards["function_space"]["unknowns"]:
+        item = {
+            "name": unknown["name"],
+            "quantity": unknown.get("quantity", unknown["name"]),
+            "shape": unknown["shape"],
+            "unit": unknown.get("unit"),
+            "status": "exported",
+            "files": [],
+            "images": [],
+        }
+        try:
+            path, array, _, _ = read_vtk_field(folder, unknown)
+            item.update(files=[str(path.relative_to(folder))], array=array)
+        except Exception as error:
+            item.update(status="failed", error=str(error))
+        report["fields"].append(item)
+    good = sum(f["status"] == "exported" for f in report["fields"])
+    report["status"] = (
+        "exported" if good == len(report["fields"]) else "partial" if good else "failed"
+    )
+    write_manifest(folder, report)
 
 
 def save_fields(fields, unknowns, output):

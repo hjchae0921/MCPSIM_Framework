@@ -122,6 +122,7 @@ def run(folder, backend=None):
                 stage_dir / "retrieval.json",
                 {
                     "queries": rankings,
+                    "expansion": result.expansion,
                     "node_count": node_count,
                     "edge_count": edge_count,
                     "settings": config.get("retrieval", {}),
@@ -170,12 +171,12 @@ def run(folder, backend=None):
                         raise RuntimeError("Postprocessing requires the accepted solve process")
                     executed = stage_dir / f"export_{attempt}.py"
                     suffix = (
-                        "\nfrom codegen.results import save_fields as _save_fields, export_unknowns as _export\n"
+                        "\nfrom codegen.results import save_fields as _save_fields, vtk_manifest as _manifest\n"
                         "from codegen.results import collect_vtk_fields as _collect\n"
                         f"_save_fields(_collect({cards[stage]['unknowns']!r}, POSTPROCESS_OUTPUT_DIR), "
                         f"{cards[stage]['unknowns']!r}, "
                         "__import__('pathlib').Path(POSTPROCESS_OUTPUT_DIR) / 'fields')\n"
-                        f"_export(globals(), {snapshot!r}, __import__('pathlib').Path(POSTPROCESS_OUTPUT_DIR))\n"
+                        f"_manifest({snapshot!r}, POSTPROCESS_OUTPUT_DIR)\n"
                     )
                     executed.write_text(code + suffix)
                     for stale in (folder / "results").glob("*"):
