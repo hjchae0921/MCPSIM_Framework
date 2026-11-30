@@ -1,0 +1,86 @@
+{
+  "problem": {
+    "type": "steady_state_heat_transfer",
+    "unknowns": [
+      "temperature"
+    ],
+    "linearity": "linear",
+    "time_dependence": "independent",
+    "history_dependence": false,
+    "dimension": 3,
+    "coupling": {
+      "type": "single_physics",
+      "dependencies": [
+        {
+          "from": null,
+          "to": null
+        }
+      ]
+    }
+  },
+  "materials": [
+    {
+      "constitutive_models": [
+        {
+          "model": "fourier",
+          "fields": [
+            "temperature"
+          ],
+          "symmetry": "isotropic"
+        }
+      ]
+    }
+  ],
+  "formulation": {
+    "governing_equations": [
+      "\\nabla\\cdot \\mathbf{q}=s \\quad \\text{in }\\Omega\\subset\\mathbb{R}^{3}",
+      "\\mathbf{q}=-k\\nabla T \\quad \\text{in }\\Omega",
+      "-\\nabla\\cdot\\left(k\\nabla T\\right)=s \\quad \\text{in }\\Omega",
+      "T=\\bar{T}\\quad \\text{on }\\Gamma_T,\\qquad \\mathbf{q}\\cdot\\mathbf{n}=\\bar{q}_n\\quad \\text{on }\\Gamma_q,\\qquad \\mathbf{q}\\cdot\\mathbf{n}=h\\left(T-T_\\infty\\right)\\quad \\text{on }\\Gamma_R"
+    ],
+    "weak_form": [
+      {
+        "field": "temperature",
+        "unknown": "T",
+        "test_function": "v",
+        "type": "linear",
+        "bilinear_form": "a_T(T,v)=\\int_{\\Omega} k\\,\\nabla T\\cdot\\nabla v\\,d\\Omega+\\int_{\\Gamma_R} h\\,T\\,v\\,d\\Gamma",
+        "linear_form": "L_T(v)=\\int_{\\Omega} s\\,v\\,d\\Omega-\\int_{\\Gamma_q} \\bar{q}_n\\,v\\,d\\Gamma+\\int_{\\Gamma_R} h\\,T_\\infty\\,v\\,d\\Gamma"
+      }
+    ],
+    "kinematics": null,
+    "constitutive": [
+      "\\mathbf{q}=-k\\nabla T",
+      "\\mathbf{K}=k\\mathbf{I},\\qquad k>0"
+    ],
+    "constitutive_parameters": [
+      {
+        "name": "thermal_conductivity",
+        "symbol": "k"
+      }
+    ],
+    "boundary_parameters": [
+      {
+        "name": "prescribed_outward_heat_flux",
+        "symbol": "\\bar{q}_n",
+        "kind": "neumann"
+      },
+      {
+        "name": "heat_transfer_coefficient",
+        "symbol": "h",
+        "kind": "robin"
+      },
+      {
+        "name": "ambient_temperature",
+        "symbol": "T_\\infty",
+        "kind": "robin"
+      }
+    ],
+    "source_parameters": [
+      {
+        "name": "volumetric_heat_source",
+        "symbol": "s"
+      }
+    ]
+  }
+}

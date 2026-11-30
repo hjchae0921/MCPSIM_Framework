@@ -13,7 +13,7 @@ RULES
 - List independent, globally solved fields in unknowns. A vector field is one field; derived quantities and local internal states are not primary unknowns. Multiple fields alone do not imply multiphysics.
 - Distinguish linearity, physical time dependence, and material history dependence. Rate independence does not imply absence of history dependence.
 - Determine coupling from physical dependencies and direct each dependency from the influencing field to the affected field.
-- Explain unresolved choices in English and distinguish user-specified conditions from the alternatives being considered.
+- Explain unresolved choices in Korean and distinguish user-specified conditions from the alternatives being considered.
 
 === USER MESSAGE ===
 [Initial user request]
@@ -24,3 +24,5 @@ RULES
 
 [Known problem and constitutive-model identifiers]
 {{LIBRARY_CATALOG}}
+
+Use Korean for user-facing questions, explanations, and option labels. Preserve schema keys, enum values, field identifiers, units, and LaTeX.

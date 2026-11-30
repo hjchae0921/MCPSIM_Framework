@@ -130,7 +130,7 @@ def response_model(selection):
             Text,
             Field(
                 description=(
-                    "Explain in English what information is missing and how it affects the space or"
+                    "Explain in Korean what information is missing and how it affects the space or"
                     " approved formulation."
                 )
             ),
@@ -151,7 +151,7 @@ def response_model(selection):
         card=(Card, ...),
         explanation=(
             Text,
-            Field(description="An English explanation of the proposed spaces and assumptions."),
+            Field(description="A Korean explanation of the proposed spaces and assumptions."),
         ),
         ambiguities=(list[Ambiguity], ...),
     )

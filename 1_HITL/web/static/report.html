@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>해석 보고서</title>
+  <link rel="stylesheet" href="/selection/vendor/katex/katex.min.css"><link rel="stylesheet" href="/report.css">
+  <script src="/selection/vendor/katex/katex.min.js" defer></script><script src="/math-text.js" defer></script><script src="/mesh-viewer.js" defer></script><script src="/report.js" defer></script>
+</head>
+<body>
+  <header><nav><a id="back" href="/">← 해석 화면</a><div>
+    <select id="language" aria-label="보고서 언어"><option value="ko">한국어</option><option value="en">English</option></select>
+    <button id="print" hidden>인쇄 / PDF 저장</button>
+  </div></nav></header>
+  <main><p id="status" role="status">보고서를 불러오는 중…</p><button id="retry" hidden>다시 시도</button><article id="report" hidden>
+    <div class="report-overview">
+      <h1 id="report-title"></h1>
+      <figure id="geometry">
+        <div class="geometry-frame" hidden><canvas id="geometry-canvas"></canvas><svg id="geometry-axes" viewBox="0 0 100 100" aria-hidden="true"></svg></div>
+        <p id="mesh-note" role="status"></p>
+      </figure>
+      <div id="introduction"></div>
+    </div>
+    <div id="report-body">
+      <section id="formulation"></section>
+      <div id="solution-method"></div>
+    </div>
+    <div class="report-results">
+      <figure id="contour">
+        <figcaption><span>Result</span><select id="contour-choice" hidden></select></figcaption>
+        <img id="contour-image" hidden alt="">
+        <p id="contour-note" role="status"></p>
+      </figure>
+      <section id="contour-analysis" hidden></section>
+    </div>
+  </article></main>
+</body></html>

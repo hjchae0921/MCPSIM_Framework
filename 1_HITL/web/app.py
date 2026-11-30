@@ -14,6 +14,7 @@ if __name__ == "__main__":
     sys.path[:0] = [str(ROOT), str(ROOT.parent / "2_Coder")]
 
 from web.host import HostService, UserError
+from web.reports import mesh_preview, report_for_run
 from problem_selection_agent.service import ProblemSelectionService, SelectionError
 from codegen.service import CodegenService, CodegenError
 
@@ -62,8 +63,13 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         static = {
             "/": ("index.html", "text/html; charset=utf-8"),
+            "/report": ("report.html", "text/html; charset=utf-8"),
+            "/report.js": ("report.js", "text/javascript; charset=utf-8"),
+            "/report.css": ("report.css", "text/css; charset=utf-8"),
+            "/math-text.js": ("math-text.js", "text/javascript; charset=utf-8"),
             "/selection.js": ("app.js", "text/javascript; charset=utf-8"),
             "/selection.css": ("style.css", "text/css; charset=utf-8"),
+            "/kg-viewer.js": ("kg-viewer.js", "text/javascript; charset=utf-8"),
             "/mesh-viewer.js": ("mesh-viewer.js", "text/javascript; charset=utf-8"),
         }
         try:
@@ -95,12 +101,30 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(
                     200, self.server.selection.load(path.removeprefix("/api/selection/session/"))
                 )
+            elif path.startswith("/api/report/mesh/"):
+                parts = path.removeprefix("/api/report/mesh/").split("/")
+                if len(parts) != 2:
+                    raise UserError("보고서 실행 경로를 확인해 주세요.", 404)
+                mesh = self.server.codegen.artifact(*parts, "input/mesh.msh")
+                self.send(200, mesh_preview(mesh))
             elif path.startswith("/api/mesh/"):
                 mesh_id = path.removeprefix("/api/mesh/")
                 self.server.host_service.mesh_info(mesh_id)
                 self.send(
                     200, (self.server.host_service.mesh_path(mesh_id) / "preview.json").read_bytes()
                 )
+            elif path.startswith("/api/codegen/graph-replay/"):
+                parts = path.removeprefix("/api/codegen/graph-replay/").split("/")
+                if len(parts) != 4:
+                    raise CodegenError("검색 기록 경로를 확인하세요.", 404)
+                self.send(200, self.server.codegen.replay_graph(*parts))
+            elif path.startswith("/api/codegen/graph/"):
+                from knowledge_graph.visualization import graph_for_digest
+
+                graph = graph_for_digest(path.removeprefix("/api/codegen/graph/"))
+                if graph is None:
+                    raise CodegenError("이 실행에서 사용한 KG 버전을 찾을 수 없습니다.", 404)
+                self.send(200, graph)
             elif path.startswith("/api/codegen/latest/"):
                 self.send(
                     200, self.server.codegen.latest(path.removeprefix("/api/codegen/latest/"))
@@ -146,6 +170,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise UserError("A JSON object is required.")
             if path == "/api/mesh":
                 result = self.server.host_service.upload_mesh(data)
+            elif path == "/api/report":
+                result = report_for_run(self.server.codegen, data)
             elif path == "/api/codegen/preview":
                 result = self.server.codegen.preview(data)
             elif path == "/api/codegen/start":

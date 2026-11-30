@@ -18,7 +18,7 @@ from boundary_condition_agent import values as boundary_values
 from solver_agent import agent as solver_agent
 
 from .catalog import Catalog, check_formulation
-from .formulation import Formulation, FormulationReview
+from .formulation import Formulation, FormulationReview, GeneratedFormulation
 from .spec import normalized, reply_model
 from .spec import describe_selection
 from .questions import (
@@ -31,7 +31,7 @@ from .questions import (
 )
 from .workflow import Workflow
 from . import library_matching
-from common.units import normalize_boundary_reply, normalize_items
+from common.units import check_unit
 from common.models import (
     MODEL_PROFILES,
     FORMULATION_PROFILE,
@@ -487,11 +487,11 @@ class ProblemSelectionService:
             "formulation",
             model,
             messages,
-            Formulation.model_json_schema(),
+            GeneratedFormulation.model_json_schema(),
             {"formulation_prompt.txt": source},
             reasoning=reasoning,
         )
-        value = Formulation.model_validate_json(raw).model_dump()
+        value = GeneratedFormulation.model_validate_json(raw).model_dump()
         return {"formulation": value, **meta}
 
     def review(self, state):
@@ -643,7 +643,7 @@ class ProblemSelectionService:
             )
 
         if not state["formulation"]["constitutive_parameters"]:
-            value, assessment, draft, notes = material_agent.evaluate(
+            value, assessment, draft = material_agent.evaluate(
                 material_agent.empty_assessment(state["formulation"]),
                 state["formulation"],
                 mesh["summary"],
@@ -652,7 +652,7 @@ class ProblemSelectionService:
             proposal = None
             meta = {"served_model": "server", "origin": "empty_parameters"}
         else:
-            (value, assessment, draft, notes, fields, proposal), meta = self._ask_validated(
+            (value, assessment, draft, fields, proposal), meta = self._ask_validated(
                 state,
                 "material_parameters",
                 model,
@@ -669,7 +669,6 @@ class ProblemSelectionService:
             "assessment": assessment,
             "proposal": proposal,
             "draft_card": draft,
-            "unit_normalizations": notes,
             "field_status": fields,
             **meta,
         }
@@ -733,7 +732,7 @@ class ProblemSelectionService:
                     "message": "",
                     "origin": "empty_values",
                     "response": {
-                        "explanation": "No boundary, source, or Dirichlet values require input.",
+                        "explanation": "입력할 경계조건·소스항·디리클레 값이 없습니다.",
                         "draft": [],
                         "question": None,
                     },
@@ -745,10 +744,9 @@ class ProblemSelectionService:
 
         def validate(raw):
             value = Reply.model_validate_json(raw).model_dump(mode="json")
-            notes = normalize_boundary_reply(value, mesh["summary"])
-            return boundary_values.check_reply(value, rows), notes
+            return boundary_values.check_reply(value, rows, mesh["summary"])
 
-        (value, notes), meta = self._ask_validated(
+        value, meta = self._ask_validated(
             state,
             "boundary_values",
             model,
@@ -763,7 +761,6 @@ class ProblemSelectionService:
             "turn": {
                 "message": state.get("boundary_value_message", ""),
                 "response": value,
-                "unit_normalizations": notes,
                 **meta,
             },
         }
@@ -931,7 +928,7 @@ class ProblemSelectionService:
                 try:
                     formulation = Formulation.model_validate(
                         data.get("formulation", state["formulation"])
-                    ).model_dump()
+                    ).model_dump(exclude_unset=True)
                 except ValueError as error:
                     raise SelectionError(
                         "Check the formulation JSON to review: " + str(error)
@@ -1167,11 +1164,13 @@ class ProblemSelectionService:
                     " first.",
                     409,
                 )
-            card = material_agent.check_card(
-                response["proposed_card"],
-                state["formulation"],
-                self.host.mesh_info(state["mesh"]["id"])["summary"],
-            )
+            summary = self.host.mesh_info(state["mesh"]["id"])["summary"]
+            card = material_agent.check_card(response["proposed_card"], state["formulation"], summary)
+            try:
+                for item in card["constitutive_parameters"]:
+                    check_unit(item["unit"], summary, item["name"])
+            except ValueError as error:
+                raise SelectionError(str(error)) from None
             return self._run(
                 session_id,
                 Command(
@@ -1217,7 +1216,7 @@ class ProblemSelectionService:
                 assessment, candidates[candidate_index], fields
             )
             fields = material_agent.selection_status(updated, candidates[candidate_index], fields)
-            value, updated, draft, notes = material_agent.evaluate(
+            value, updated, draft = material_agent.evaluate(
                 updated,
                 state["formulation"],
                 mesh["summary"],
@@ -1233,7 +1232,6 @@ class ProblemSelectionService:
                 "assessment": updated,
                 "proposal": previous.get("proposal"),
                 "draft_card": draft,
-                "unit_normalizations": notes,
                 "field_status": fields,
             }
             return self._run(
@@ -1271,7 +1269,7 @@ class ProblemSelectionService:
             fields = material_agent.selection_status(
                 updated, candidate, fields, source="user_input"
             )
-            value, updated, draft, notes = material_agent.evaluate(
+            value, updated, draft = material_agent.evaluate(
                 updated,
                 state["formulation"],
                 mesh["summary"],
@@ -1287,7 +1285,6 @@ class ProblemSelectionService:
                 "assessment": updated,
                 "proposal": previous.get("proposal"),
                 "draft_card": draft,
-                "unit_normalizations": notes,
                 "field_status": fields,
             }
             return self._run(
@@ -1507,13 +1504,17 @@ class ProblemSelectionService:
                 raise SelectionError(
                     "Resolve clarification questions about values and units first.", 409
                 )
+            summary = self.host.mesh_info(state["mesh"]["id"])["summary"]
             rows = boundary_values.requirements(
                 state["boundary_parameter_assessment"],
                 state["formulation"],
-                self.host.mesh_info(state["mesh"]["id"])["summary"],
+                summary,
                 state["functionspace_card"]["unknowns"],
             )
-            card = boundary_values.card(reply["draft"], rows)
+            try:
+                card = boundary_values.card(reply["draft"], rows, summary)
+            except ValueError as error:
+                raise SelectionError(str(error)) from None
             return self._run(
                 session_id,
                 Command(
@@ -1535,20 +1536,18 @@ class ProblemSelectionService:
             self.check_boundary_value_index(data, state)
             try:
                 draft = boundary_values.check_draft(
-                    data.get("draft", []), state["boundary_value_requirements"]
+                    data.get("draft", []), state["boundary_value_requirements"],
+                    self.host.mesh_info(state["mesh"]["id"])["summary"],
                 )
             except ValueError as error:
                 raise SelectionError(str(error)) from None
-            notes = normalize_items(
-                draft, self.host.mesh_info(state["mesh"]["id"])["summary"], "id"
-            )
             missing = [
                 item["id"] for item in draft if item["value"] is None or item["unit"] is None
             ]
             question = (
                 {
                     "question_type": "input",
-                    "question": "Enter the values and units of unresolved items.",
+                    "question": "미정인 항목의 값과 단위를 입력하세요.",
                     "options": [],
                 }
                 if missing
@@ -1557,7 +1556,6 @@ class ProblemSelectionService:
             turn = {
                 "message": "Applied table values and units",
                 "origin": "value_input",
-                "unit_normalizations": notes,
                 "response": {
                     "explanation": (
                         "The entered values and units have been applied. Review them, then confirm"

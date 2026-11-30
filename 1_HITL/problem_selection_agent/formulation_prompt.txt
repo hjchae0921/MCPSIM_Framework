@@ -6,6 +6,8 @@ Generate Weak Form, Kinematics, Constitutive, Constitutive Parameters, Boundary 
 
 Follow the supplied JSON schema strictly. Include only mathematically correct relations needed for an actual FEM implementation.
 
+For governing_equations, use the conservation and auxiliary laws needed for this problem to formulate its governing equations in LaTeX.
+
 ## 1. Weak Form
 
 - weak_form is a list of weak forms, one per primary unknown field.

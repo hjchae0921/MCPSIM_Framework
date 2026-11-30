@@ -3,7 +3,7 @@ class MeshViewer {
   constructor(canvas, axes, onSelect) {
     this.canvas = canvas; this.axes = axes; this.onSelect = onSelect;
     this.gl = canvas.getContext('webgl', {antialias:true, preserveDrawingBuffer:true});
-    if (!this.gl) throw new Error("WebGL is unavailable in this browser.");
+    if (!this.gl) throw new Error("이 브라우저에서는 WebGL을 사용할 수 없습니다.");
     const gl = this.gl;
     const shader = (type, source) => {
       const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s);
@@ -21,7 +21,7 @@ class MeshViewer {
       precision mediump float; uniform vec3 color; uniform bool picking; uniform float opacity; varying float light;
       void main(){gl_FragColor=vec4(color*(picking?1.0:light),opacity);}`));
     gl.linkProgram(this.program);
-    if (!gl.getProgramParameter(this.program, gl.LINK_STATUS)) throw new Error("Could not initialize the mesh renderer.");
+    if (!gl.getProgramParameter(this.program, gl.LINK_STATUS)) throw new Error("메시 렌더러를 초기화하지 못했습니다.");
     this.uniforms = Object.fromEntries(['rotation','pan','scale','color','picking','opacity'].map(k=>[k,gl.getUniformLocation(this.program,k)]));
     this.attributes = ['position','normal'].map(k=>gl.getAttribLocation(this.program,k));
     this.parts = []; this.selected = []; this.isolate = false; this.reset();

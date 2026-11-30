@@ -10,7 +10,7 @@ from pydantic import Field, create_model
 from common.schema import Record, Text
 from common.schema import Question, scoped_questions
 from common.authoring import value_targets
-from common.units import unit_context
+from common.units import check_unit, unit_context
 from common.schema import Value
 from .parameter_selection import check_assessment, ready
 
@@ -97,7 +97,7 @@ def response_model(rows):
     )
 
 
-def check_draft(value, rows):
+def check_draft(value, rows, summary=None):
     result = [DraftValue.model_validate(v).model_dump() for v in value]
     required = {r["id"]: r for r in rows}
     if len(result) != len(required) or {r["id"] for r in result} != set(required):
@@ -106,6 +106,8 @@ def check_draft(value, rows):
         )
     for item in result:
         row = required[item["id"]]
+        if summary is not None:
+            check_unit(item["unit"], summary, row.get("quantity") or row.get("name") or row["id"])
         if item["value"] is None:
             continue
         try:
@@ -133,9 +135,9 @@ def unresolved_targets(draft):
     }
 
 
-def check_reply(value, rows):
+def check_reply(value, rows, summary=None):
     result = response_model(rows).model_validate_json(json.dumps(value)).model_dump(mode="json")
-    result["draft"] = check_draft(result["draft"], rows)
+    result["draft"] = check_draft(result["draft"], rows, summary)
     missing = unresolved_targets(result["draft"])
     question = result["question"]
     if question is None:
@@ -163,12 +165,12 @@ def check_reply(value, rows):
                     "value": item["value"],
                     "unit": item["unit"],
                 }
-            check_draft([updates.get(item["id"], item) for item in result["draft"]], rows)
+            check_draft([updates.get(item["id"], item) for item in result["draft"]], rows, summary)
     return result
 
 
-def card(draft, rows):
-    draft = check_draft(draft, rows)
+def card(draft, rows, summary=None):
+    draft = check_draft(draft, rows, summary)
     if not complete(draft):
         raise ValueError("Resolve every required value and unit before approval.")
     by_id = {item["id"]: item for item in draft}
