@@ -24,58 +24,51 @@ function runGraphView(run) {
   return currentGraphView.panel;
 }
 
-// Match retrieval's stage-wide expansion from the union of Procedure Top 3 hits.
-function expansionWave(graph,active,queries){
+// Replay the expansion recorded by retrieval: Top 3 hits, their one-hop edges, then the
+// argument/return/type definitions of FEEDS neighbours. Nothing is recomputed here.
+function expansionWave(graph,active,trace){
   const index=new Map(graph.nodes.map(([id],i)=>[id,i]));
-  const seeds=new Set();
-  for(const query of queries){
-    if(!query.top_3.length)throw new Error('검색 순위 기록이 비어 있습니다.');
-    for(const {id} of query.top_3.slice(0,3)){
-      if(!index.has(id)||!active.has(id))throw new Error('검색 순위와 KG 노드 기록이 일치하지 않습니다.');
-      seeds.add(index.get(id));
-    }
-  }
-
-  const neighbors=graph.nodes.map(()=>[]);
-  const links=graph.edges.filter(([a,b])=>active.has(graph.nodes[a][0]) && active.has(graph.nodes[b][0]));
-  for(const [a,b,kind] of links){
-    neighbors[a].push([b,kind]);
-    neighbors[b].push([a,kind]);
-  }
+  const node=id=>{
+    if(!index.has(id)||!active.has(id))throw new Error('검색 기록과 KG 노드 기록이 일치하지 않습니다.');
+    return index.get(id);
+  };
+  const expansion=trace.expansion;
+  const seeds=new Set(expansion.seeds.map(node));
   const hold=1100;
   const arrivals=new Map(Array.from(seeds,i=>[i,0]));
-  const paths=[],traced=new Set(),frontier=new Set();
+  const paths=[],traced=new Set();
   const edgeKey=(a,b)=>Math.min(a,b)+'/'+Math.max(a,b);
   let last=hold;
-
+  const grouped=edges=>{
+    const map=new Map();
+    for(const [from,to,kind] of edges){
+      const a=node(from),b=node(to);
+      if(!map.has(a))map.set(a,[]);
+      map.get(a).push([b,kind]);
+    }
+    return map;
+  };
   function travel(parent,children,departure){
-    children.forEach((child,i)=>{
+    children.forEach(([child,kind],i)=>{
+      traced.add(edgeKey(parent,child));
       if(arrivals.has(child))return;
       const begin=departure+650*i/Math.max(1,children.length-1);
       const end=begin+700;
       arrivals.set(child,end);
-      paths.push({a:parent,b:child,start:begin,end,travels:true});
-      traced.add(edgeKey(parent,child));
+      paths.push({a:parent,b:child,start:begin,end,travels:true,kind});
       last=Math.max(last,end);
     });
   }
-  for(const seed of seeds){
-    const children=[];
-    for(const [child,kind] of neighbors[seed]){
-      children.push(child);
-      if(kind==='FEEDS'&&!seeds.has(child))frontier.add(child);
-    }
-    travel(seed,children,hold);
-  }
-  const definitions=['HAS_ARGUMENT','HAS_RETURN','HAS_TYPE'];
-  for(const parent of frontier){
-    const children=neighbors[parent].filter(([,kind])=>definitions.includes(kind)).map(([child])=>child);
+  for(const [seed,children] of grouped(expansion.hop_edges))travel(seed,children,hold);
+  for(const [parent,children] of grouped(expansion.definition_edges)){
+    if(!arrivals.has(parent))throw new Error('기록된 확장 순서를 확인할 수 없습니다.');
     travel(parent,children,arrivals.get(parent)+150);
   }
   if(!seeds.size || arrivals.size!==active.size)
-    throw new Error('검색 기록에서 확장 경로를 확인할 수 없습니다.');
-  for(const [a,b] of links){
-    if(traced.has(edgeKey(a,b)))continue;
+    throw new Error('기록된 확장 경로와 이 단계의 노드 기록이 일치하지 않습니다.');
+  // Remaining edges among the selected nodes are context the coder also received.
+  for(const [a,b] of graph.edges){
+    if(!arrivals.has(a)||!arrivals.has(b)||traced.has(edgeKey(a,b)))continue;
     const begin=Math.max(hold,arrivals.get(a)+250,arrivals.get(b)+250);
     paths.push({a,b,start:begin,end:begin+400,travels:false});
     last=Math.max(last,begin+400);
@@ -196,13 +189,8 @@ class RunGraphView {
       b.setAttribute('aria-pressed',String(s.name===stage));
       b.dataset.status=s.status;
     }
-    const retrieval=run.settings.retrieval;
-    const assets=retrieval.assets;
-    const shared=retrieval.graph_scope==='all_stages';
-    const version=shared?assets['api_graph.json']:modelConfig.codegen_retrieval.assets['api_graph.json'];
-    const recorded=(stage==='postprocess' && assets['postprocess_api_graph.json']) || assets['api_graph.json'];
-    const replay=version!==recorded;
-    this.heading.textContent=replay?'API 지식 그래프 · 공통 KG로 재검색':'API 지식 그래프';
+    // Always show the KG version this run searched, never a re-ranking on another version.
+    const version=run.settings.retrieval.assets['api_graph.json'];
     const dir=(run.stages.findIndex(s=>s.name===stage)+1)+'_'+stage+'/';
     const files=new Set((run.artifacts||[]).map(a=>a.path));
     const ready=files.has(dir+'graph_ids.json') && files.has(dir+'retrieval.json');
@@ -210,10 +198,10 @@ class RunGraphView {
     const key=[stage,version,ready,ready?'':state].join('/');
     if(this.key===key)return;
     this.key=key;this.stage=stage;
-    this.displayStage(stage,version,dir,ready,state,key,replay);
+    this.displayStage(stage,version,dir,ready,state,key);
   }
 
-  async displayStage(stage,version,dir,ready,state,key,replay){
+  async displayStage(stage,version,dir,ready,state,key){
     cancelAnimationFrame(this.frame);clearTimeout(this.timer);
     this.active=new Set();this.selected='';this.hover='';this.wave=null;this.startTime=null;this.replayButton.disabled=true;
     if(version!==this.version){this.graph=null;this.resetCamera();}
@@ -222,27 +210,22 @@ class RunGraphView {
     this.draw();
     try{
       if(!version)throw new Error('이 실행에 KG 버전 기록이 없습니다.');
-      const base='/api/codegen/artifact/'+this.run.session_id+'/'+this.id+'/'+dir;
       const graph=await kgFetch(kgGraphs,'/api/codegen/graph/'+version);
-      let ids={},queries=[];
+      let ids={},trace=null;
       if(ready){
-        if(replay){
-          const url='/api/codegen/graph-replay/'+[this.run.session_id,this.id,stage,version].join('/');
-          ({ids,queries}=await kgFetch(this.trace,url));
-        }else{
-          const [recordedIds,ranking]=await Promise.all([
-            kgFetch(this.trace,base+'graph_ids.json'),kgFetch(this.trace,base+'retrieval.json')
-          ]);
-          ids=recordedIds;queries=ranking.queries;
-        }
+        const url='/api/codegen/graph-trace/'+[this.run.session_id,this.id,stage].join('/');
+        trace=await kgFetch(this.trace,url);
+        if(trace.graph!==version)throw new Error('검색 기록의 KG 버전이 실행 기록과 다릅니다.');
+        ids=trace.ids;
       }
+      this.heading.textContent=trace?.reconstructed?'API 지식 그래프 · 기록된 Top 3로 확장 재구성':'API 지식 그래프';
       if(this.key!==key)return;
       this.graph=graph;
       this.active=new Set(Object.keys(ids));
       this.note.textContent=state==='pending'?'단계 시작 대기 중':state==='retrieving'?'KG 검색 중…':'이 단계의 검색 기록이 없습니다.';
       this.note.hidden=ready;
       if(ready){
-        this.wave=expansionWave(graph,this.active,queries);
+        this.wave=expansionWave(graph,this.active,trace);
         this.replayButton.disabled=false;
         if(this.visible)this.startTime=performance.now();
       }

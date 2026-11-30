@@ -237,31 +237,41 @@ class CodegenService:
                 )
                 write_json(path, value)
 
-    def replay_graph(self, session_id, run_id, stage, digest):
-        """Re-rank an archived stage for display without changing its original artifacts."""
-        from knowledge_graph.retrieval import ASSETS, GraphRetriever, sha
-        import numpy as np
+    def graph_trace(self, session_id, run_id, stage):
+        """The retrieval this stage actually used: Top 3 hits, expansion edges and final nodes.
+
+        Runs recorded before the expansion was stored are reconstructed from their recorded hits
+        on the KG version they used; nothing is re-ranked.
+        """
+        from knowledge_graph.retrieval import ASSETS, expansion_trace
 
         for number, (name, _) in enumerate(STAGES, 1):
             if name == stage:
                 break
         else:
             raise CodegenError("알 수 없는 코드 생성 단계입니다.", 404)
-        if digest != sha(ASSETS / "api_graph.json"):
-            raise CodegenError("요청한 공통 KG 버전을 사용할 수 없습니다.", 409)
-        path = self.artifact(session_id, run_id, f"{number}_{name}/retrieval.json")
-        queries = [row["query"] for row in json.loads(path.read_text())["queries"]]
-        retriever = GraphRetriever.load()
-        extra = {}
-        archive = ASSETS / "legacy/procedure_embeddings.npz"
-        if archive.is_file() and any(q not in retriever.query_vectors for q in queries):
-            with np.load(archive, allow_pickle=False) as old:
-                extra = dict(zip(old["texts"].tolist(), old["vectors"], strict=True))
-        if any(q not in retriever.query_vectors and q not in extra for q in queries):
-            raise CodegenError("이 실행의 검색문 임베딩이 없어 공통 KG로 재검색할 수 없습니다.", 409)
-        result = retriever.retrieve(queries, query_vectors={q: extra[q] for q in queries
-                                                            if q not in retriever.query_vectors})
-        return {"ids": result.original_ids, "queries": result.rankings}
+        folder = self.path(session_id, run_id)
+        status = json.loads((folder / "status.json").read_text())
+        digest = status["settings"]["retrieval"]["assets"]["api_graph.json"]
+        recorded = json.loads(self.artifact(session_id, run_id, f"{number}_{name}/retrieval.json")
+                              .read_text())
+        ids = json.loads(self.artifact(session_id, run_id, f"{number}_{name}/graph_ids.json")
+                         .read_text())
+        expansion, reconstructed = recorded.get("expansion"), False
+        if expansion is None:
+            for candidate in (ASSETS, ASSETS / "legacy"):
+                path = candidate / "api_graph.json"
+                if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == digest:
+                    seeds = {hit["id"] for row in recorded["queries"] for hit in row["top_3"]}
+                    selected, expansion = expansion_trace(json.loads(path.read_text()), seeds)
+                    if selected != set(ids):
+                        raise CodegenError("검색 기록과 확장 결과가 일치하지 않습니다.", 409)
+                    reconstructed = True
+                    break
+            else:
+                raise CodegenError("이 실행에서 사용한 KG 버전을 찾을 수 없습니다.", 404)
+        return {"graph": digest, "ids": ids, "queries": recorded["queries"],
+                "expansion": expansion, "reconstructed": reconstructed}
 
     def get(self, session_id, run_id):
         folder = self.path(session_id, run_id)

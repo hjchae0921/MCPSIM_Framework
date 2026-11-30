@@ -22,6 +22,7 @@ class RetrievedGraph:
     text: str
     rankings: list
     original_ids: dict
+    expansion: dict
 
     @property
     def node_count(self):
@@ -51,21 +52,41 @@ def configuration():
     }
 
 
-def expand(graph, seeds):
-    selected, frontier = set(seeds), set()
+def expansion_trace(graph, seeds):
+    """The expansion as it happens: seed hits, their one-hop edges, then the definitions
+    (arguments, returns, types) of the FEEDS neighbours. Each edge is [from, to, kind] in the
+    direction the expansion travelled."""
+    seeds = set(seeds)
+    selected, frontier, hops = set(seeds), set(), []
     for edge in graph["edges"]:
         for a, b in (("src", "dst"), ("dst", "src")):
             if edge[a] in seeds:
                 selected.add(edge[b])
+                hops.append([edge[a], edge[b], edge["kind"]])
                 if edge["kind"] == "FEEDS":
                     frontier.add(edge[b])
     frontier -= seeds
+    definitions = []
     for edge in graph["edges"]:
         if edge["kind"] in DEFINITIONS:
             if edge["src"] in frontier:
                 selected.add(edge["dst"])
+                definitions.append([edge["src"], edge["dst"], edge["kind"]])
             if edge["dst"] in frontier:
                 selected.add(edge["src"])
+                definitions.append([edge["dst"], edge["src"], edge["kind"]])
+    return selected, {
+        "seeds": sorted(seeds),
+        "hop_edges": hops,
+        "frontier": sorted(frontier),
+        "definition_edges": definitions,
+    }
+
+
+def expand(graph, seeds, trace=None):
+    selected, recorded = expansion_trace(graph, seeds)
+    if trace is not None:
+        trace.update(recorded)
     return {
         "schema": graph["schema"],
         "nodes": [n for n in graph["nodes"] if n["id"] in selected],
@@ -149,7 +170,8 @@ class GraphRetriever:
             self.query_vectors.update({q: vectors[q] for q in missing})
         rankings = rank_queries(self.ids, self.normalized, queries, vectors)
         seeds = {hit["id"] for row in rankings for hit in row["top_3"]}
-        fragment = expand(self.graph, seeds)
+        trace = {}
+        fragment = expand(self.graph, seeds, trace)
         payload, text = render_context(fragment, self.graph, self.names)
         return RetrievedGraph(
             fragment,
@@ -157,4 +179,5 @@ class GraphRetriever:
             text,
             rankings,
             {n["id"]: self.names.get(n["id"], n.get("name", n["id"])) for n in fragment["nodes"]},
+            trace,
         )

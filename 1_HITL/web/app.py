@@ -113,11 +113,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(
                     200, (self.server.host_service.mesh_path(mesh_id) / "preview.json").read_bytes()
                 )
-            elif path.startswith("/api/codegen/graph-replay/"):
-                parts = path.removeprefix("/api/codegen/graph-replay/").split("/")
-                if len(parts) != 4:
+            elif path.startswith("/api/codegen/graph-trace/"):
+                parts = path.removeprefix("/api/codegen/graph-trace/").split("/")
+                if len(parts) != 3:
                     raise CodegenError("검색 기록 경로를 확인하세요.", 404)
-                self.send(200, self.server.codegen.replay_graph(*parts))
+                self.send(200, self.server.codegen.graph_trace(*parts))
             elif path.startswith("/api/codegen/graph/"):
                 from knowledge_graph.visualization import graph_for_digest
 
