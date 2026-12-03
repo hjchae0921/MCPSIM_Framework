@@ -24,7 +24,7 @@ _faces = {
 }
 
 
-def read_mesh(path, filename, coordinate_unit=""):
+def read_mesh(path, filename, coordinate_unit="", *, report_statistics=False):
     with _lock:
         gmsh.initialize(interruptible=False)
         try:
@@ -177,6 +177,10 @@ def read_mesh(path, filename, coordinate_unit=""):
                 "internal_interface_elements": interfaces,
                 "preview_geometry": "boundary corner nodes; original mesh coordinates unchanged",
             }
+            if report_statistics:
+                kinds, ids, _ = gmsh.model.mesh.getElements(3)
+                summary["cell_types"] = {gmsh.model.mesh.getElementProperties(int(k))[0]: len(tags)
+                                         for k, tags in zip(kinds, ids)}
             preview = {
                 "nodes": surface_coords.tolist(),
                 "triangles": [

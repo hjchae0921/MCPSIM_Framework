@@ -18,14 +18,17 @@ ASSETS = HERE.parent / "knowledge_graph" / "assets"
 
 def retrieve(queries):
     index = json.loads((HERE / "api_index.json").read_text())
-    names = {row["embedding_id"]: name for name, row in index.items()}
+    current_ids = json.loads((ASSETS / "api_names.json").read_text())
+    names = {current_ids[name]: name for name in index}
     with np.load(ASSETS / "api_embeddings.npz", allow_pickle=False) as data:
-        ids = data["ids"].tolist()
-        if set(ids) != names.keys() or len(ids) != len(index):
+        embedded = {identity: i for i, identity in enumerate(data["ids"].tolist())}
+        ids = sorted(names, key=lambda i: int(index[names[i]]["embedding_id"][1:]))
+        if not names.keys() <= embedded.keys() or len(ids) != len(index):
             raise ValueError("Document candidates and API embeddings differ")
-        if data["texts"].tolist() != [index[names[i]]["ranking_description"] for i in ids]:
+        rows = [embedded[i] for i in ids]
+        if data["texts"][rows].tolist() != [index[names[i]]["ranking_description"] for i in ids]:
             raise ValueError("Document index and embedded descriptions differ")
-        vectors = np.asarray(data["vectors"], dtype=np.float64)
+        vectors = np.asarray(data["vectors"][rows], dtype=np.float64)
     with np.load(ASSETS / "procedure_embeddings.npz", allow_pickle=False) as data:
         query_vectors = dict(zip(data["texts"].tolist(), data["vectors"], strict=True))
     for query in queries:

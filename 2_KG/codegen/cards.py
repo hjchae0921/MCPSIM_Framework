@@ -41,6 +41,8 @@ def source_signature(state):
     value = {key: state.get(key) for key in APPROVED_KEYS}
     if value["formulation"] is not None:
         value["formulation"] = coder_formulation(value["formulation"])
+    if state.get("derived_fields"):
+        value["derived_fields"] = state["derived_fields"]
     value["mesh"] = state["mesh"]
     return hashlib.sha256(
         json.dumps(value, ensure_ascii=False, sort_keys=True).encode()
@@ -74,7 +76,7 @@ def split(state, mesh_path):
             " conditions have not yet been finalized on the web. Complete those specifications and"
             " then connect them."
         )
-    if problem["history_dependence"] or state["functionspace_card"]["state_variables"]:
+    if problem["history_dependence"] or state["functionspace_card"].get("state_variables"):
         raise ValueError(
             "The initial conditions and update equations for the internal state variables have not"
             " yet been finalized on the web. Complete those specifications and then connect them."
@@ -178,7 +180,6 @@ def split(state, mesh_path):
         "unknowns": fields,
         "solver": deepcopy(state["solver_card"]["solver"]),
     }
-    fs.pop("state_variables", None)
     return dict(
         zip((name for name, _ in STAGES), (mesh, fs, weak, boundary, solve, {"unknowns": fields}))
     )

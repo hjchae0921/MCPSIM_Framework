@@ -12,6 +12,8 @@ dependencies:
   - scipy
   - mpi4py
   - petsc4py
+  - meshio
+  - pillow
   - pyvista
   - matplotlib
   - pip

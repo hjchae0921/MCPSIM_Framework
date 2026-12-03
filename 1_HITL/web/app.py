@@ -3,6 +3,7 @@
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from io import StringIO
 from pathlib import Path
 import sys
 from urllib.parse import urlparse, unquote, quote
@@ -10,11 +11,16 @@ from openai import OpenAIError
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+HITL_STATIC = HERE / "static"
+KG_STATIC = ROOT.parent / "2_KG" / "static"
+REPORT_STATIC = ROOT.parent / "3_Reporter" / "static"
+
 if __name__ == "__main__":
-    sys.path[:0] = [str(ROOT), str(ROOT.parent / "2_Coder")]
+    sys.path[:0] = [str(ROOT), str(ROOT.parent / "2_KG"), str(ROOT.parent / "3_Reporter")]
 
 from web.host import HostService, UserError
-from web.reports import mesh_preview, report_for_run
+from reporter_agent.report_pdf import typeset
+from reporter_agent.reports import mesh_preview, report_for_run
 from problem_selection_agent.service import ProblemSelectionService, SelectionError
 from codegen.service import CodegenService, CodegenError
 
@@ -22,6 +28,7 @@ POST_ROUTES = {
     "/api/selection/chat": "chat",
     "/api/selection/choose": "choose_selection",
     "/api/selection/confirm": "confirm",
+    "/api/selection/review-library": "start_library_review",
     "/api/selection/approve": "approve",
     "/api/selection/continue": "continue_session",
     "/api/selection/confirm-functionspace": "confirm_spaces",
@@ -62,20 +69,25 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
         static = {
-            "/": ("index.html", "text/html; charset=utf-8"),
-            "/report": ("report.html", "text/html; charset=utf-8"),
-            "/report.js": ("report.js", "text/javascript; charset=utf-8"),
-            "/report.css": ("report.css", "text/css; charset=utf-8"),
-            "/math-text.js": ("math-text.js", "text/javascript; charset=utf-8"),
-            "/selection.js": ("app.js", "text/javascript; charset=utf-8"),
-            "/selection.css": ("style.css", "text/css; charset=utf-8"),
-            "/kg-viewer.js": ("kg-viewer.js", "text/javascript; charset=utf-8"),
-            "/mesh-viewer.js": ("mesh-viewer.js", "text/javascript; charset=utf-8"),
+            "/": (HITL_STATIC / "index.html", "text/html; charset=utf-8"),
+            "/report": (REPORT_STATIC / "report.html", "text/html; charset=utf-8"),
+            "/report-i18n.js": (REPORT_STATIC / "report-i18n.js", "text/javascript; charset=utf-8"),
+            "/report-chapters.js": (REPORT_STATIC / "report-chapters.js", "text/javascript; charset=utf-8"),
+            "/report-export.js": (REPORT_STATIC / "report-export.js", "text/javascript; charset=utf-8"),
+            "/report.js": (REPORT_STATIC / "report.js", "text/javascript; charset=utf-8"),
+            "/report.css": (REPORT_STATIC / "report.css", "text/css; charset=utf-8"),
+            "/math-text.js": (HITL_STATIC / "math-text.js", "text/javascript; charset=utf-8"),
+            "/selection.js": (HITL_STATIC / "app.js", "text/javascript; charset=utf-8"),
+            "/selection.css": (HITL_STATIC / "style.css", "text/css; charset=utf-8"),
+            "/kg-viewer.js": (KG_STATIC / "kg-viewer.js", "text/javascript; charset=utf-8"),
+            "/contour-view.js": (HITL_STATIC / "contour-view.js", "text/javascript; charset=utf-8"),
+            "/contour-view.css": (HITL_STATIC / "contour-view.css", "text/css; charset=utf-8"),
+            "/mesh-viewer.js": (HITL_STATIC / "mesh-viewer.js", "text/javascript; charset=utf-8"),
         }
         try:
             if path in static:
-                name, mime = static[path]
-                self.send(200, (HERE / "static" / name).read_bytes(), mime)
+                asset, mime = static[path]
+                self.send(200, asset.read_bytes(), mime)
             elif path.startswith("/selection/vendor/"):
                 base = HERE / "static/vendor"
                 target = (base / path.removeprefix("/selection/vendor/")).resolve()
@@ -107,6 +119,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise UserError("보고서 실행 경로를 확인해 주세요.", 404)
                 mesh = self.server.codegen.artifact(*parts, "input/mesh.msh")
                 self.send(200, mesh_preview(mesh))
+            elif path.startswith("/api/mesh-info/"):
+                self.send(200, self.server.host_service.mesh_info(path.removeprefix("/api/mesh-info/")))
             elif path.startswith("/api/mesh/"):
                 mesh_id = path.removeprefix("/api/mesh/")
                 self.server.host_service.mesh_info(mesh_id)
@@ -134,12 +148,33 @@ class Handler(BaseHTTPRequestHandler):
                 if len(parts) != 2:
                     raise CodegenError("Please check the execution path.", 404)
                 self.send(200, {"run": self.server.codegen.get(*parts)})
+            elif path.startswith("/api/report/pdf/"):
+                parts = path.removeprefix("/api/report/pdf/").split("/", 2)
+                if len(parts) != 3 or not parts[2].startswith("report_exports/"):
+                    raise UserError("PDF 경로를 확인해 주세요.", 404)
+                target = self.server.codegen.artifact(*parts)
+                export_dir = self.server.codegen.path(*parts[:2]) / "report_exports"
+                if target.suffix != ".pdf" or not target.is_relative_to(export_dir.resolve()):
+                    raise UserError("PDF 파일을 찾을 수 없습니다.", 404)
+                self.send(200, target.read_bytes(), "application/pdf")
             elif path.startswith("/api/codegen/artifact/"):
                 parts = path.removeprefix("/api/codegen/artifact/").split("/", 2)
                 if len(parts) != 3:
                     raise CodegenError("Please check the file path.", 404)
                 target = self.server.codegen.artifact(parts[0], parts[1], unquote(parts[2]))
                 self.send(200, target.read_bytes(), "application/octet-stream", target.name)
+            elif path.startswith("/api/codegen/scene/"):
+                from trame_vtk.tools.vtksz2html import write_html
+
+                parts = path.removeprefix("/api/codegen/scene/").split("/", 2)
+                if len(parts) != 3:
+                    raise CodegenError("Invalid contour scene path.", 404)
+                scene = self.server.codegen.artifact(parts[0], parts[1], unquote(parts[2]))
+                if scene.suffix != ".vtksz":
+                    raise CodegenError("A VTK scene is required.", 404)
+                html = StringIO()
+                write_html(scene.read_bytes(), html)
+                self.send(200, html.getvalue().encode(), "text/html; charset=utf-8")
             elif path.startswith("/api/codegen/image/"):
                 parts = path.removeprefix("/api/codegen/image/").split("/", 2)
                 if len(parts) != 3:
@@ -162,7 +197,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise UserError("A JSON request is required.", 415)
             path = urlparse(self.path).path
             length = int(self.headers.get("Content-Length", "0"))
-            limit = 56 * 1024 * 1024 if path == "/api/mesh" else 2 * 1024 * 1024
+            limit = 56 * 1024 * 1024 if path in ("/api/mesh", "/api/report/pdf") else 2 * 1024 * 1024
             if not 0 < length <= limit:
                 raise UserError("Please check the request size.", 413)
             data = json.loads(self.rfile.read(length))
@@ -170,6 +205,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise UserError("A JSON object is required.")
             if path == "/api/mesh":
                 result = self.server.host_service.upload_mesh(data)
+            elif path == "/api/report/pdf":
+                folder = self.server.codegen.path(data.get("session_id"), data.get("run_id"))
+                result = typeset(folder, data)
             elif path == "/api/report":
                 result = report_for_run(self.server.codegen, data)
             elif path == "/api/codegen/preview":

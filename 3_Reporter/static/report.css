@@ -1,3 +1,12 @@
+/* Give standalone Unicode operators in reporter prose the same font coverage as equations. */
+@font-face {
+  font-family: "Report Math Operators";
+  src: url("/selection/vendor/katex/fonts/KaTeX_Main-Regular.woff2") format("woff2");
+  unicode-range: U+2190-22FF;
+}
+#report {
+  font-family: "Report Math Operators", system-ui, "Cambria Math", "DejaVu Sans", sans-serif;
+}
 :root{font:16px/1.8 system-ui,sans-serif;color:#23344a;background:#f4f6f9}*{box-sizing:border-box}body{margin:0}header{background:#fff;border-bottom:1px solid #dce2ea}nav{max-width:960px;margin:auto;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px}nav div{display:flex;align-items:center;gap:8px}a{color:#264e80;text-decoration:none}button,select{font:inherit;font-size:.86rem;border:1px solid #ccd5df;background:white;color:inherit;border-radius:6px;padding:5px 9px;cursor:pointer}main{max-width:960px;margin:28px auto 64px;padding:clamp(20px,5vw,68px);background:white;border:1px solid #dce2ea;border-radius:10px}h1,h2,h3{line-height:1.45;word-break:keep-all}h1{font-size:clamp(1.6rem,3vw,2.2rem);margin:0 0 1em}h2{font-size:1.32rem;margin:2.4em 0 .8em;padding-top:1.2em;border-top:1px solid #dce2ea}h3{font-size:1.05rem;color:#285286;margin:1.7em 0 .6em}p{margin:.6em 0;overflow-wrap:anywhere}.equation{background:#f6f8fb;padding:4px 16px;overflow-x:auto;border-left:2px solid #afc6de}.latex-fallback{overflow-wrap:anywhere}
 @page{size:A4;margin:18mm}@media print{body,main{background:white}header,#status,#retry{display:none}main{margin:0;border:0;padding:0;max-width:none}h1,h2,h3{break-after:avoid}.equation{break-inside:avoid;overflow:visible;font-size:.84em}.katex-display{white-space:normal}p{orphans:3;widows:3}}
 
@@ -19,21 +28,29 @@ figure p{font-size:.8rem;color:#53687c;padding:0 1rem}figure p:empty{display:non
 @media screen and (min-width: 1100px) {
   nav, main { max-width: none; padding-inline: 24px; }
   main { margin: 0; padding-block: 28px 64px; border: 0; border-radius: 0; }
-  .report-overview, #report-body, .report-results {
+  .report-overview, #report-body, .report-columns, .report-results {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: clamp(28px, 3vw, 56px);
   }
-  .report-overview { grid-template-areas: "title mesh" "intro mesh"; }
-  #report-title { grid-area: title; align-self: end; margin-bottom: .4em; }
+  .report-overview { grid-template-areas: "intro mesh"; align-items: center; }
   #introduction { grid-area: intro; }
   #geometry { grid-area: mesh; margin: 0; }
   .geometry-frame canvas { height: clamp(200px, 17vw, 280px); }
   #report-body, .report-results { margin-top: 2rem; align-items: start; }
   #report-body > * > h2:first-child { margin-top: 0; }
-  .report-results { border-top: 1px solid #dce2ea; padding-top: 1.5rem; }
-  #contour, #contour-analysis h2 { margin: 0; }
-  #contour-analysis h2 { padding: 0; border: 0; }
+  .report-results { margin-top: 0; }
+  #contour, #contour-analysis h3 { margin: 0; }
+  #contour-analysis h3 { padding: 0; border: 0; }
   .report-results:has(#contour-analysis[hidden]) #contour { grid-column: 1 / -1; }
   .report-results:has(#contour-analysis[hidden]) #contour-image { max-height: 60vh; object-fit: contain; }
 }
+
+.table-scroll{overflow-x:auto}.table-scroll caption{text-align:left;font-weight:600;padding-top:.5rem}
+.chapter-item{min-width:0}.chapter-item small{color:#50627b}
+.region-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:.6rem}
+.region-gallery figure,.algorithm-flow{margin:.65rem 0}
+.region-gallery img,.region-gallery canvas,.mesh-picture{display:block;width:100%;height:auto}
+.algorithm-flow ol{display:flex;align-items:center;gap:.5rem;padding:.8rem;flex-wrap:wrap;list-style:none}
+.algorithm-flow li+li::before{content:'→ ';color:#5278a0}
+@media print{.table-scroll{overflow:visible}.table-scroll table{font-size:9pt}.region-gallery{grid-template-columns:repeat(3,1fr)}}

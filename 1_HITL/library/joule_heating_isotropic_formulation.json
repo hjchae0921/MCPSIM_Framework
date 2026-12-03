@@ -44,7 +44,8 @@
       "-\\nabla\\cdot\\left(\\sigma_e\\nabla\\phi\\right)=0\\quad \\text{in }\\Omega",
       "-\\nabla\\cdot\\left(k\\nabla T\\right)=\\sigma_e\\nabla\\phi\\cdot\\nabla\\phi+Q\\quad \\text{in }\\Omega",
       "\\phi=\\bar\\phi\\quad \\text{on }\\Gamma_{\\phi,D},\\qquad \\mathbf J\\cdot\\mathbf n=\\bar j\\quad \\text{on }\\Gamma_{\\phi,N}",
-      "T=\\bar T\\quad \\text{on }\\Gamma_{T,D},\\qquad \\mathbf q\\cdot\\mathbf n=\\bar q\\quad \\text{on }\\Gamma_{T,N},\\qquad \\mathbf q\\cdot\\mathbf n=h\\left(T-T_\\infty\\right)\\quad \\text{on }\\Gamma_{T,R}"
+      "T=\\bar T\\quad \\text{on }\\Gamma_{T,D},\\qquad \\mathbf q\\cdot\\mathbf n=\\bar q\\quad \\text{on }\\Gamma_{T,N},\\qquad \\mathbf q\\cdot\\mathbf n=h\\left(T-T_\\infty\\right)\\quad \\text{on }\\Gamma_{T,R}",
+      "\\mathbf J\\cdot\\mathbf n=g_c(\\phi-\\phi_e)\\quad\\text{on }\\Gamma_{\\phi,R},\\qquad g_c\\ge0"
     ],
     "weak_form": [
       {
@@ -52,8 +53,8 @@
         "unknown": "\\phi",
         "test_function": "\\eta",
         "type": "linear",
-        "bilinear_form": "a_\\phi(\\phi,\\eta)=\\int_\\Omega\\sigma_e\\nabla\\phi\\cdot\\nabla\\eta\\,dV",
-        "linear_form": "L_\\phi(\\eta)=-\\int_{\\Gamma_{\\phi,N}}\\bar j\\eta\\,dS"
+        "bilinear_form": "a_\\phi(\\phi,\\eta)=\\int_\\Omega\\sigma_e\\nabla\\phi\\cdot\\nabla\\eta\\,dV+\\int_{\\Gamma_{\\phi,R}}g_c\\phi\\eta\\,dS",
+        "linear_form": "L_\\phi(\\eta)=-\\int_{\\Gamma_{\\phi,N}}\\bar j\\eta\\,dS+\\int_{\\Gamma_{\\phi,R}}g_c\\phi_e\\eta\\,dS"
       },
       {
         "field": "temperature",
@@ -70,9 +71,7 @@
     "constitutive": [
       "\\mathbf J=\\sigma_e\\mathbf E=-\\sigma_e\\nabla\\phi",
       "\\mathbf q=-k\\nabla T",
-      "Q_J=\\mathbf J\\cdot\\mathbf E=\\sigma_e\\nabla\\phi\\cdot\\nabla\\phi",
-      "\\nabla\\cdot\\mathbf J=0,\\qquad\\nabla\\cdot\\mathbf q=Q_J+Q",
-      "\\mathbf J\\cdot\\mathbf n|_{\\Gamma_{\\phi,N}}=\\bar j,\\qquad\\mathbf q\\cdot\\mathbf n|_{\\Gamma_{T,N}}=\\bar q,\\qquad\\mathbf q\\cdot\\mathbf n|_{\\Gamma_{T,R}}=h(T-T_\\infty)"
+      "Q_J=\\mathbf J\\cdot\\mathbf E=\\sigma_e\\nabla\\phi\\cdot\\nabla\\phi"
     ],
     "constitutive_parameters": [
       {
@@ -103,6 +102,16 @@
       {
         "name": "ambient_temperature",
         "symbol": "T_\\infty",
+        "kind": "robin"
+      },
+      {
+        "name": "electrical_contact_conductance",
+        "symbol": "g_c",
+        "kind": "robin"
+      },
+      {
+        "name": "electrode_potential",
+        "symbol": "\\phi_e",
         "kind": "robin"
       }
     ],

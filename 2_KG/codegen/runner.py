@@ -43,7 +43,7 @@ def procedure(source):
     return result
 
 
-def run(folder, backend=None):
+def run(folder, backend=None, *, generate=None, render_contours=True):
     """A separate process owns coder globals, MPI child processes and this run's files."""
     folder = Path(folder)
     status = json.loads((folder / "status.json").read_text())
@@ -85,6 +85,7 @@ def run(folder, backend=None):
             retrieve = GraphRetriever.load(expected=config["retrieval"])
             backend = (retrieve, C, client)
         retrieve, C, client = backend
+        generate = generate or C.ask
         C.EXECUTION_TIMEOUT = config["execution_timeout_seconds"]
         C.WORK = folder / "work"
 
@@ -139,7 +140,7 @@ def run(folder, backend=None):
                     message=f"{number}/{len(STAGES)} {stage}: "
                     + ("Generating code" if not attempt else f"Error correction {attempt}times")
                 )
-                code = C.unfence(C.ask(current_prompt, system=system, max_tokens=32000))
+                code = C.unfence(generate(current_prompt, system=system, max_tokens=32000))
                 (stage_dir / f"attempt_{attempt}.py").write_text(code + "\n")
                 stage_status["status"] = "executing"
                 update(message=f"{number}/{len(STAGES)} {stage}: Running the generated code.")
@@ -234,6 +235,9 @@ def run(folder, backend=None):
         update(message="The analysis is complete. Generating the unknown field contour.")
         from codegen.results import write_manifest
 
+        if not render_contours:
+            update(status="succeeded", message="Completed field export.", error=None)
+            return True
         if (folder / "results/manifest.json").is_file():
             try:
                 env = worker_environment()

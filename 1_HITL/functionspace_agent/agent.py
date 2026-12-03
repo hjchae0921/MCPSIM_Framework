@@ -16,6 +16,9 @@ HERE = Path(__file__).resolve().parent
 
 
 def check_card(value, selection):
+    # Older history-independent cards recorded an empty internal-state list or null.
+    if "state_variables" in value and value["state_variables"] in (None, []):
+        value = {key: item for key, item in value.items() if key != "state_variables"}
     card = FunctionSpaceCard.model_validate(value).model_dump()
     if {field["name"] for field in card["unknowns"]} != set(selection["problem"]["unknowns"]):
         raise ValueError("Function-space unknowns must match the approved selection.")

@@ -17,6 +17,7 @@ from boundary_condition_agent import parameter_selection
 from boundary_condition_agent import values as boundary_values
 from solver_agent import agent as solver_agent
 
+from . import derived
 from .catalog import Catalog, check_formulation
 from .formulation import Formulation, FormulationReview, GeneratedFormulation
 from .spec import normalized, reply_model
@@ -592,6 +593,12 @@ class ProblemSelectionService:
             validate,
             reasoning=reasoning,
         )
+        previous = state.get("functionspace_turns", [])
+        if "proposed_card" in value:
+            value["derived_choices"] = next((t["response"]["derived_choices"] for t in reversed(previous)
+                if "derived_choices" in t["response"]), None)
+            if value["derived_choices"] is None:
+                value["derived_choices"] = derived.choices(self, state)
         return {
             "message": state.get("functionspace_message", ""),
             "response": value,
@@ -799,6 +806,20 @@ class ProblemSelectionService:
         index = data.get("review_turn_index", 0)
         if type(index) is not int or index != len(state.get("review_turns", [])):
             raise SelectionError("Review the latest draft before proceeding.", 409)
+
+    def start_library_review(self, data):
+        entry = next((e for e in self.catalog.entries() if e["file"] == data.get("file")), None)
+        if entry is None:
+            raise SelectionError("검토할 라이브러리 파일을 찾을 수 없습니다.", 404)
+        session_id = uuid.uuid4().hex
+        state = {
+            "id": session_id, "created_at": datetime.now(timezone.utc).isoformat(),
+            "stage": "expert_review", "settings": self.settings(data),
+            "library_review_source": entry["file"], "confirmed_selection": entry["spec"],
+            "initial_request": "라이브러리 정식화 검토", "turns": [], "review_turns": [],
+            "formulation": entry["formulation"], "saved_files": None,
+        }
+        return self._run(session_id, state)
 
     def chat(self, data):
         message = data.get("message")
@@ -1079,12 +1100,18 @@ class ProblemSelectionService:
             if "proposed_card" not in response:
                 raise SelectionError("Answer the function-space clarification question first.", 409)
             card = space_agent.check_card(response["proposed_card"], state["confirmed_selection"])
+            options = response.get("derived_choices", [])
+            selected = data.get("derived_fields", [item["name"] for item in options])
+            if not isinstance(selected, list) or not all(isinstance(n, str) for n in selected) or not set(selected) <= {f["name"] for f in options}:
+                raise SelectionError("현재 정식화에서 파생물리량을 선택해 주세요.")
+            selected_fields = [f for f in options if f["name"] in selected]
             return self._run(
                 session_id,
                 Command(
                     resume={
                         "action": "confirm",
                         "card": card,
+                        "derived_fields": selected_fields,
                         "settings": self.settings(data, state.get("settings")),
                         "selection": data.get("material_selection", []),
                     }

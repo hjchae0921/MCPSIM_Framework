@@ -3,17 +3,15 @@
 from copy import deepcopy
 from enum import Enum
 import json
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, create_model
 from common.schema import Record, Text
 from common.schema import named_record
-from .judgments import Value, assessment_model, binding_at, volumes
+from .judgments import Binding, Value, binding_at, volumes
 
 
 def response_model(formulation, summary):
-    Internal = assessment_model(formulation, summary).model_fields["response"].annotation
-    Decision = Internal.model_fields["ambiguities"].annotation.__args__[0]
     names = [p["name"] for p in formulation["constitutive_parameters"]]
     registry = volumes(summary)
     RegionID = (
@@ -56,38 +54,25 @@ def response_model(formulation, summary):
     )
     if not registry:
         Sets.model_config["json_schema_extra"] = {"required": []}
-    Input = create_model(
-        "MaterialInputClarification",
-        __base__=Record,
-        **{
-            key: (Decision.model_fields[key].annotation, ...)
-            for key in ("parameter", "binding", "fields", "explanation")
-        },
-        options=(
-            type(None),
-            Field(
-                description=(
-                    "Clarifications are direct input. Numerical alternatives belong in"
-                    " material_sets."
-                )
-            ),
-        )
+    FieldNames = Annotated[list[Literal["regions", "value", "unit"]], Field(min_length=1)]
+    Evidence = create_model(
+        "MaterialEvidence", __base__=Record, fields=(FieldNames, ...), quote=(Text, ...)
     )
+    Clarification = create_model(
+        "MaterialClarification", __base__=Record, fields=(FieldNames, ...), explanation=(Text, ...)
+    )
+    RegionList = Annotated[list[RegionID], Field(min_length=1)] | None if registry else type(None)
+    Row = create_model(
+        "MaterialEntry", __base__=Binding, regions=(RegionList, ...),
+        user_inputs=(list[Evidence], ...), clarifications=(list[Clarification], ...),
+    )
+    Parameters = named_record(
+        "MaterialEntriesByParameter",
+        [(name, Annotated[list[Row], Field(min_length=1)]) for name in names],
+    )
+    Card = create_model("MaterialEntryCard", __base__=Record, constitutive_parameters=(Parameters, ...))
     Assessment = create_model(
-        "MaterialPropertySetAssessment",
-        __base__=Record,
-        card=(Internal.model_fields["card"].annotation, ...),
-        user_inputs=(Internal.model_fields["user_inputs"].annotation, ...),
-        material_sets=(Sets, ...),
-        ambiguities=(
-            list[Input],
-            Field(
-                description=(
-                    "Only independent inputs that cannot be proposed as part of the material"
-                    " choice."
-                )
-            ),
-        ),
+        "MaterialPropertySetAssessment", __base__=Record, card=(Card, ...), material_sets=(Sets, ...)
     )
     return create_model("MaterialPropertySetResponse", __base__=Record, response=(Assessment, ...))
 
@@ -123,6 +108,18 @@ def to_assessment(value, formulation, summary):
         .model_validate_json(json.dumps({"response": value}))
         .model_dump(mode="json", by_alias=True)["response"]
     )
+    # Keep the persisted proposal and internal assessment compatible with existing sessions.
+    public["user_inputs"] = []
+    public["ambiguities"] = []
+    for name, rows in public["card"]["constitutive_parameters"].items():
+        for index, row in enumerate(rows):
+            target = {"parameter": name, "binding": index}
+            public["user_inputs"].extend(
+                {**target, **item} for item in row.pop("user_inputs")
+            )
+            public["ambiguities"].extend(
+                {**target, **item, "options": None} for item in row.pop("clarifications")
+            )
     assessment = {key: deepcopy(public[key]) for key in ("card", "user_inputs")}
     grouped = []
     used_regions = set()
@@ -225,21 +222,22 @@ def prompt_reply(turn, formulation, summary):
     from .judgments import provider_reply
 
     raw = provider_reply(turn, formulation, summary)
-    if turn.get("proposal") is not None:
-        value = deepcopy(turn["proposal"])
-        for group in value.get("material_sets", {}).values():
-            if group is not None:
-                group.pop("parameters", None)
-        value["card"] = deepcopy(raw["card"])
-        value["user_inputs"] = deepcopy(raw.get("user_inputs", []))
-        return value
-    return {
-        "card": deepcopy(raw["card"]),
-        "user_inputs": deepcopy(raw.get("user_inputs", [])),
-        "material_sets": {key: None for key in volumes(summary)},
-        "ambiguities": [
-            {key: item[key] for key in ("parameter", "binding", "fields", "explanation", "options")}
-            for item in raw["ambiguities"]
-            if item.get("options") is None
-        ],
-    }
+    card = deepcopy(raw["card"])
+    for rows in card["constitutive_parameters"].values():
+        for row in rows:
+            row.update(user_inputs=[], clarifications=[])
+    for item in raw.get("user_inputs", []):
+        row = binding_at({"card": card}, item["parameter"], item["binding"])
+        row["user_inputs"].append({key: item[key] for key in ("fields", "quote")})
+
+    proposal = turn.get("proposal") or {}
+    for item in proposal.get("ambiguities", raw["ambiguities"]):
+        if item.get("options") is None:
+            for member in item.get("members") or [item]:
+                row = binding_at({"card": card}, member["parameter"], member["binding"])
+                row["clarifications"].append({key: item[key] for key in ("fields", "explanation")})
+    sets = deepcopy(proposal.get("material_sets", {key: None for key in volumes(summary)}))
+    for group in sets.values():
+        if group is not None:
+            group.pop("parameters", None)
+    return {"card": card, "material_sets": sets}

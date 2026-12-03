@@ -168,7 +168,7 @@ def sync(state):
                 for record in statuses.values():
                     if record["source"] == "model_proposal":
                         record["source"] = "library"
-            if fields.get("problem.dimension") == state["mesh"]["summary"]["dimension"]:
+            if state.get("mesh") and fields.get("problem.dimension") == state["mesh"]["summary"]["dimension"]:
                 statuses = mark(
                     statuses,
                     {"problem.dimension": fields["problem.dimension"]},

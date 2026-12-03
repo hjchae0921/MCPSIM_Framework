@@ -34,6 +34,7 @@ class State(TypedDict):
     selection_answers: dict
     selection_draft: dict | None
     confirmed_selection: dict | None
+    library_review_source: str
     selection_library_file: str | None
     lookup: dict | None
     generation: dict | None
@@ -43,6 +44,7 @@ class State(TypedDict):
     review_message: str
     review_input: dict | None
     functionspace_turns: list
+    derived_fields: list
     functionspace_message: str
     functionspace_card: dict | None
     functionspace_draft: dict | None
@@ -117,7 +119,7 @@ class Workflow:
         graph.add_node(
             "expert_review",
             tracked(self.expert_review),
-            destinations=("revise_formulation", "function_space"),
+            destinations=("revise_formulation", "function_space", END),
         )
         graph.add_node("revise_formulation", tracked(self.revise_formulation))
         graph.add_node("function_space", tracked(self.function_space))
@@ -154,7 +156,11 @@ class Workflow:
             tracked(self.solver_review),
             destinations=("solver_parameters", "solver_review", END),
         )
-        graph.add_edge(START, "selection")
+        graph.add_conditional_edges(
+            START,
+            lambda state: "expert_review" if state.get("library_review_source") else "selection",
+            ["expert_review", "selection"],
+        )
         for start, end in [
             ("selection", "selection_review"),
             ("generate_formulation", "expert_review"),
@@ -265,6 +271,9 @@ class Workflow:
             )
         # The approval endpoint has validated this exact edited object.
         files = self.save(state["confirmed_selection"], decision["formulation"])
+        if state.get("library_review_source"):
+            return Command(update={"stage": "complete", "saved_files": files,
+                                   "formulation": decision["formulation"]}, goto=END)
         return Command(
             update={
                 "formulation": decision["formulation"],
@@ -315,6 +324,7 @@ class Workflow:
         return Command(
             update={
                 "functionspace_card": decision["card"],
+                "derived_fields": decision.get("derived_fields", []),
                 "stage": "material_parameters",
                 "settings": decision["settings"],
                 "material_turns": [],

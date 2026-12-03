@@ -1,0 +1,9 @@
+.contour-view > button { display:block; margin:6px 8px 6px auto; }
+.contour-view > button[hidden], .contour-view > iframe, .contour-view > .contour-scale { display:none; }
+@media screen {
+  .contour-view.show-scene > img { display:none !important; }
+  .contour-view.show-scene > iframe { display:block; width:100%; aspect-ratio:14/9; border:0; }
+  .contour-view.show-scene > .contour-scale { display:flex; gap:.65em; align-items:center; justify-content:center; flex-wrap:wrap; font: .85rem system-ui,sans-serif; padding:.5rem; }
+  .contour-scale i { width:32%; height:.6rem; background:linear-gradient(90deg,#3b4cc0,#8db0fe,#dddcdc,#f4987a,#b40426); }
+}
+@media print { .contour-view > button { display:none; } }

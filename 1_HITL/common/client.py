@@ -2,7 +2,7 @@
 
 OPENAI_API_KEY takes precedence over the Git-ignored .openai_key at the repo root.
 
-2_Coder/codegen/model.py can build a separate client when a coder gateway is configured.
+2_KG/codegen/model.py can build a separate client when a coder gateway is configured.
 """
 
 import os

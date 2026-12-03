@@ -45,7 +45,18 @@ function specView(spec){const n=el('details','spec-card'),p=spec.problem;n.appen
 function selectionExplanation(response){return response.explanation||"아래 해석 사양을 검토해 주세요.";}
 function formulationView(value){const n=el('div','formulation');for(const [key,title]of [...(value.governing_equations?.length?[['governing_equations','지배방정식']]:[]),['weak_form',"약형"],['kinematics',"운동학"],['constitutive',"구성방정식"]]){const section=el('section','equation-section');section.append(el('h3','',title));const part=value[key];if(part===null)section.append(el('p','muted','해당 없음'));else if(key==='weak_form')for(const form of part){const row=el('div','weak-form');row.append(el('h4','',form.field));for(const k of form.type==='linear'?['bilinear_form','linear_form']:['residual','jacobian'])row.append(math(form[k]));section.append(row);}else for(const equation of part)section.append(math(equation));n.append(section);}
   for(const key of ['constitutive_parameters','boundary_parameters','source_parameters']){const section=el('section','parameter-section');section.append(el('h3','',{constitutive_parameters:'재료 매개변수',boundary_parameters:'경계 매개변수',source_parameters:'소스 매개변수'}[key]));if(!value[key].length)section.append(el('p','muted','없음'));for(const p of value[key]){const row=el('div','parameter-row');row.append(el('code','',p.name),math(p.symbol));if(key==='boundary_parameters')row.append(el('small','boundary-kind',p.kind?({neumann:"노이만",robin:"로빈"})[p.kind]:"미분류"));section.append(row);}n.append(section);}return n;}
-function functionSpaceView(card){const n=el('div','space-card'),table=el('table','space-table'),head=el('tr');for(const title of ["필드","값의 형상","요소 계열","요소 차수"])head.append(el('th','',title));const thead=el('thead');thead.append(head);table.append(thead);const body=el('tbody');for(const field of [...card.unknowns,...(card.state_variables||[])]){const row=el('tr');for(const value of [field.name,field.shape===null?"미정":JSON.stringify(field.shape),field.function_space.family??"미정",field.function_space.degree===null?"미정":String(field.function_space.degree)])row.append(el('td','',value));body.append(row);}table.append(body);n.append(table);if(card.state_variables===null)n.append(el('p','muted',"내부 상태 변수 미정"));else if(!card.state_variables.length)n.append(el('p','muted',"내부 상태 변수 없음"));const details=el('details','json');details.append(el('summary','',"함수공간 카드 JSON"),el('pre','',JSON.stringify(card,null,2)));n.append(details);return n;}
+function derivedChoices(options, available) {
+  const box=el('fieldset','space-card');
+  box.append(el('legend','','보고서에 포함할 파생물리량'));
+  for(const field of options){
+    const label=el('label','approval'), input=el('input');
+    input.type='checkbox'; input.checked=true; input.value=field.name; input.disabled=!available;
+    label.append(input,document.createTextNode(field.label)); box.append(label);
+    for(const equation of Object.values(field.equations))box.append(replyText('\\('+equation+'\\)'));
+  }
+  return box;
+}
+function functionSpaceView(card){const n=el('div','space-card'),table=el('table','space-table'),head=el('tr');for(const title of ["필드","값의 형상","요소 계열","요소 차수"])head.append(el('th','',title));const thead=el('thead');thead.append(head);table.append(thead);const body=el('tbody');for(const field of card.unknowns){const row=el('tr');for(const value of [field.name,field.shape===null?"미정":JSON.stringify(field.shape),field.function_space.family??"미정",field.function_space.degree===null?"미정":String(field.function_space.degree)])row.append(el('td','',value));body.append(row);}table.append(body);n.append(table);const details=el('details','json');details.append(el('summary','',"함수공간 카드 JSON"),el('pre','',JSON.stringify(card.state_variables?.length?card:{unknowns:card.unknowns,coupling_type:card.coupling_type},null,2)));n.append(details);return n;}
 function materialView(card,fieldStatus={},editable=false,turnIndex=-1){
   const n=el('div','space-card'),table=el('table','space-table material-table'),head=el('tr'),counts={};
   for(const title of ["매개변수","값","단위","재료 적용 영역","결정 상태"])head.append(el('th','',title));
@@ -73,7 +84,7 @@ function materialView(card,fieldStatus={},editable=false,turnIndex=-1){
   table.append(body);n.append(table);const details=el('details','json');details.append(el('summary','',"재료 물성 카드 JSON"),el('pre','',JSON.stringify(card,null,2)));n.append(details);return n;
 }
 
-function accept(value){if(codegenSession!==value.id){codegenRun=null;codegenPreview=null;codegenError='';}session=value;mesh=value.mesh;localStorage.setItem(storageKey,value.id);render();syncCodegen(true);if(mesh&&previewMeshId!==mesh.id)loadMeshPreview();}
+function accept(value){if(codegenSession!==value.id){codegenRun=null;codegenPreview=null;codegenError='';}session=value;mesh=value.mesh;if(new URLSearchParams(location.search).has('new'))history.replaceState(null,'','/?session='+encodeURIComponent(value.id));localStorage.setItem(storageKey,value.id);render();syncCodegen(true);if(mesh&&previewMeshId!==mesh.id)loadMeshPreview();}
 
 
 function displayValue(value){return Array.isArray(value)?'['+value.map(displayValue).join(', ')+']':typeof value==='number'?String(Number(value.toPrecision(7))):String(value);}
@@ -319,9 +330,10 @@ function renderContours(section,run){
     const tools=el('div','contour-tools'),fieldSelect=el('select'),modeSelect=el('select');fieldSelect.id='contour-field';modeSelect.id='contour-mode';fieldSelect.setAttribute('aria-label',"표시할 필드");modeSelect.setAttribute('aria-label',"표시할 값 또는 성분");
     for(const field of fields){const option=el('option','',field.name);option.value=field.name;fieldSelect.append(option);}fieldSelect.value=fields.some(f=>f.name===chosen.field)?chosen.field:fields[0].name;
     const image=el('img','contour-image'),save=el('a','contour-download',"PNG 저장");save.setAttribute('download','');
+    const view=new ContourView(image);
     function update(){const field=fields.find(f=>f.name===fieldSelect.value),previous=modeSelect.value||chosen.mode;modeSelect.replaceChildren();for(const item of field.images){const label=item.mode==='magnitude'?"크기":item.mode==='value'?"값":"성분 "+item.mode.replace('component_','');const option=el('option','',label);option.value=item.mode;modeSelect.append(option);}modeSelect.value=field.images.some(i=>i.mode===previous)?previous:field.images[0].mode;show();}
-    function show(){const field=fields.find(f=>f.name===fieldSelect.value),item=field.images.find(i=>i.mode===modeSelect.value);contourChoices.set(run.id,{field:field.name,mode:item.mode});const path=item.path.split('/').map(encodeURIComponent).join('/');image.src='/api/codegen/image/'+run.session_id+'/'+run.id+'/'+path;image.alt=field.name+' '+item.label+" 등치도";save.href='/api/codegen/artifact/'+run.session_id+'/'+run.id+'/'+path;}
-    fieldSelect.onchange=update;modeSelect.onchange=show;tools.append(fieldSelect,modeSelect,save);wrap.append(tools,image);update();
+    function show(){const field=fields.find(f=>f.name===fieldSelect.value),item=field.images.find(i=>i.mode===modeSelect.value);contourChoices.set(run.id,{field:field.name,mode:item.mode});const path=item.path.split('/').map(encodeURIComponent).join('/');image.src='/api/codegen/image/'+run.session_id+'/'+run.id+'/'+path;image.alt=field.name+' '+item.label+" 등치도";view.update(run.session_id+'/'+run.id,item,field.name+' · '+modeSelect.selectedOptions[0].textContent,field.unit,'ko');save.href='/api/codegen/artifact/'+run.session_id+'/'+run.id+'/'+path;}
+    fieldSelect.onchange=update;modeSelect.onchange=show;tools.append(fieldSelect,modeSelect,save);wrap.append(tools,view.element);update();
   }
   if(run.can_render_contours&&!working){
     const saved=(manifest?.fields||[]).some(f=>f.files?.length);
@@ -336,7 +348,7 @@ function renderCodegen(messages){
   const active=codegenRun&&(['queued','running'].includes(codegenRun.status)||codegenRun.contour_task?.status==='running'),ready=session.stage==='complete'&&!!session.solver_card&&!session.can_continue;
   section.append(button("단계별 카드 미리보기",ready&&!active,()=>codegenAction('preview'),'secondary preview-codegen'),button("코드 생성·해석 실행",ready&&!active,()=>codegenAction('start'),'start-codegen'));
   if(codegenError)section.append(el('p','codegen-error',codegenError));
-  if(codegenPreview){const details=el('details','codegen-preview');details.open=true;details.append(el('summary','',"전달할 단계별 JSON 카드"));for(const [stage,card]of Object.entries(codegenPreview.cards)){const part=el('details','json');part.append(el('summary','',stage),el('pre','',JSON.stringify(card,null,2)));details.append(part);}details.append(button("전체 카드 JSON 저장",true,()=>download(codegenPreview.cards,'codegen_cards'),'secondary'));section.append(details);}
+  if(codegenPreview){const details=el('details','codegen-preview');details.open=true;details.append(el('summary','',"전달할 단계별 JSON 카드"));for(const [stage,card]of Object.entries({...codegenPreview.cards,...(session.derived_fields?{'보고서 파생물리량':session.derived_fields}:{})})){const part=el('details','json');part.append(el('summary','',stage),el('pre','',JSON.stringify(card,null,2)));details.append(part);}details.append(button("전체 카드 JSON 저장",true,()=>download({...codegenPreview.cards,derived_fields:session.derived_fields||[]},'simulation_cards'),'secondary'));section.append(details);}
   if(codegenRun){
     const run=codegenRun,labels={queued:"대기 중",running:"실행 중",succeeded:"코드 생성 및 해석 완료",failed:"실행 실패",cancelled:"취소됨",interrupted:"상태 확인 중단"};
     section.append(el('h3','codegen-status',labels[run.status]||run.status),el('p','',run.message));
@@ -369,7 +381,7 @@ function render(){const messages=$('messages');
   renderAuthoringStatus();
   const currentEditor=$('formulation-editor');let edited=currentEditor?.value;
   const approval=$('expert-approved')?.checked||false;
-  messages.replaceChildren();$('welcome').hidden=Boolean(session?.turns.length);
+  messages.replaceChildren();$('welcome').hidden=Boolean(session?.turns.length||session?.library_review_source);
   if(mesh)$('mesh-info').textContent=`${mesh.summary.filename} · 차원 ${mesh.summary.dimension} · ${mesh.summary.cells.toLocaleString()} 개 체적 요소`;
   for(const [index,turn]of(session?.turns||[]).entries()){
     messages.append(user(turn.message));const n=el('section','message assistant');n.append(el('div','role',"해석 사양 · "+turn.served_model));const r=turn.response;const available=session.stage==='selection_review'&&!session.can_continue&&index===session.turns.length-1;
@@ -387,7 +399,7 @@ function render(){const messages=$('messages');
   if(['expert_review','revise_formulation'].includes(session?.stage)){
     const current=session.stage==='revise_formulation'?session.review_input:session.formulation;
     const latest=reviewTurns.at(-1)||session.generation;
-    const n=el('section','expert');n.append(el('h2','',(latest?.served_model||"정식화")+" 초안 · 전문가 검토"));n.append(el('p','muted',"대화에서 오류를 지적하거나 질문하세요. 아래 JSON을 직접 편집할 수도 있습니다. 승인한 내용이 라이브러리에 저장됩니다."));
+    const n=el('section','expert');n.append(el('h2','',(session.library_review_source||latest?.served_model||"정식화")+" · 전문가 검토"));n.append(el('p','muted',"대화에서 오류를 지적하거나 질문하세요. 아래 JSON을 직접 편집할 수도 있습니다. 승인한 내용이 라이브러리에 저장됩니다."));
     const key=session.id+':'+JSON.stringify(session.generation)+':'+reviewTurns.length;const changed=editorKey!==key;if(changed){editorKey=key;edited=JSON.stringify(current,null,2);}
     const editor=el('textarea');editor.id='formulation-editor';editor.value=edited||JSON.stringify(current,null,2);editor.spellcheck=false;editor.rows=15;n.append(editor);
     const preview=el('div');preview.id='formulation-preview';preview.append(formulationView(current));
@@ -397,11 +409,11 @@ function render(){const messages=$('messages');
   }
   if(session?.formulation&&!['selection_review','generate_formulation','expert_review','revise_formulation'].includes(session.stage)){
     const n=el('section','confirmed');n.append(el('h2','',"✓ 정식화 확정"));
-    const files=session.saved_files||session.lookup;n.append(el('p','muted',files.file||files.formulation_file));n.append(button("사양 및 정식화 JSON 저장",true,()=>download({...session.confirmed_selection,formulation:session.formulation},'formulation'),'secondary'));const details=el('details','review-version');details.append(el('summary','',"확정한 정식화 보기"),formulationView(session.formulation));n.append(details);if(session.stage==='complete'&&!session.functionspace_card)n.append(button("함수공간 설정 시작",true,()=>action('/api/selection/start-functionspace',{},"확정한 정식화에 맞는 함수공간 제안 중…"),'start-functionspace'));messages.append(n);
+    const files=session.saved_files||session.lookup;n.append(el('p','muted',files.file||files.formulation_file));n.append(button("사양 및 정식화 JSON 저장",true,()=>download({...session.confirmed_selection,formulation:session.formulation},'formulation'),'secondary'));const details=el('details','review-version');details.append(el('summary','',"확정한 정식화 보기"),formulationView(session.formulation));n.append(details);if(session.stage==='complete'&&!session.functionspace_card&&!session.library_review_source)n.append(button("함수공간 설정 시작",true,()=>action('/api/selection/start-functionspace',{},"확정한 정식화에 맞는 함수공간 제안 중…"),'start-functionspace'));messages.append(n);
   }
   const spaceTurns=session?.functionspace_turns||[];
-  for(const [index,turn]of spaceTurns.entries()){if(turn.message)messages.append(user(turn.message));const n=el('section','message assistant functionspace-reply');n.append(el('div','role',"함수공간 · "+turn.served_model));const r=turn.response,available=session.stage==='function_space_review'&&!session.can_continue&&index===spaceTurns.length-1;if(r.proposed_card){n.append(replyText(r.explanation),functionSpaceView(r.proposed_card));n.append(button("함수공간 승인",available,()=>action('/api/selection/confirm-functionspace',{functionspace_turn_index:index},"검토한 함수공간 사양 저장 중…"),'confirm-functionspace'));}else{if(r.draft_card)n.append(replyText(r.explanation),functionSpaceView(r.draft_card));if(r.requires_formulation_review)n.append(el('p','notice',"이 함수공간을 승인하기 전에 정식화를 다시 검토하세요."));appendQuestion(n,r,available);}messages.append(n);}
-  if(session?.functionspace_card){const n=el('section','confirmed');n.append(el('h2','',"✓ 함수공간 사양 확정"),button("함수공간 카드 JSON 저장",true,()=>download(session.functionspace_card,'functionspace_card'),'secondary'),functionSpaceView(session.functionspace_card));if(session.stage==='complete'&&!session.material_card)n.append(button("재료 물성 설정 시작",true,()=>action('/api/selection/start-materials',{},"정식화에 필요한 물성값과 체적 영역 확인 중…"),'start-materials'));messages.append(n);}
+  for(const [index,turn]of spaceTurns.entries()){if(turn.message)messages.append(user(turn.message));const n=el('section','message assistant functionspace-reply');n.append(el('div','role',"함수공간 · "+turn.served_model));const r=turn.response,available=session.stage==='function_space_review'&&!session.can_continue&&index===spaceTurns.length-1;if(r.proposed_card){n.append(replyText(r.explanation),functionSpaceView(r.proposed_card));const options=derivedChoices(r.derived_choices||[],available);if(r.derived_choices?.length)n.append(options);n.append(button("함수공간·출력 승인",available,()=>action('/api/selection/confirm-functionspace',{functionspace_turn_index:index,derived_fields:Array.from(options.querySelectorAll('input:checked'),i=>i.value)},"검토한 함수공간 사양 저장 중…"),'confirm-functionspace'));}else{if(r.draft_card)n.append(replyText(r.explanation),functionSpaceView(r.draft_card));if(r.requires_formulation_review)n.append(el('p','notice',"이 함수공간을 승인하기 전에 정식화를 다시 검토하세요."));appendQuestion(n,r,available);}messages.append(n);}
+  if(session?.functionspace_card){const n=el('section','confirmed');n.append(el('h2','',"✓ 함수공간 사양 확정"),button("함수공간 카드 JSON 저장",true,()=>download(session.functionspace_card,'functionspace_card'),'secondary'),functionSpaceView(session.functionspace_card));if(session.derived_fields?.length)n.append(el('p','','보고서 파생장 · '+session.derived_fields.map(f=>f.label).join(', ')));if(session.stage==='complete'&&!session.material_card)n.append(button("재료 물성 설정 시작",true,()=>action('/api/selection/start-materials',{},"정식화에 필요한 물성값과 체적 영역 확인 중…"),'start-materials'));messages.append(n);}
   const materialTurns=session?.material_turns||[];
   for(const [index,turn]of materialTurns.entries()){if(turn.message)messages.append(user(turn.message));const n=el('section','message assistant material-reply');n.append(el('div','role',"재료 물성 · "+turn.served_model),authoringUnitNotice());const r=turn.response,available=session.stage==='material_review'&&!session.can_continue&&index===materialTurns.length-1;if(r.proposed_card){n.append(replyText(r.explanation),materialView(r.proposed_card,turn.field_status,available,index),button("재료 물성 승인",available,()=>action('/api/selection/confirm-materials',{material_turn_index:index},"검토한 값·단위·체적 영역 저장 중…"),'confirm-materials'));}else{if(r.draft_card)n.append(materialView(r.draft_card,turn.field_status,available,index));appendQuestion(n,r,available,{},r.ambiguity_index!==undefined?option_index=>action('/api/selection/choose-material',{material_turn_index:index,option_index},"선택한 재료 후보 적용 중…"):null);}if(turn.unit_normalizations?.length)n.append(unitConversionNotes(turn.unit_normalizations));messages.append(n);}
   if(session?.material_card){const n=el('section','confirmed');n.append(el('h2','',"✓ 재료 물성 승인 완료"),button("재료 카드 JSON 내려받기",true,()=>download(session.material_card,'material_card'),'secondary'),materialView(session.material_card,session.field_status?.material));messages.append(n);}
@@ -467,12 +479,20 @@ async function init(){
     let preference=null;
     try{preference=JSON.parse(localStorage.getItem(settingsKey));}catch{}
     let restored=null;
-    const id=new URLSearchParams(location.search).get('session')||localStorage.getItem(storageKey);
+    const params=new URLSearchParams(location.search);
+    const id=params.has('new')?null:(params.get('session')||localStorage.getItem(storageKey));
     if(id)try{restored=await request('/api/selection/session/'+id);}catch{localStorage.removeItem(storageKey);}
     // Old conversations and browser preferences stored one choice per stage.
     const legacy=restored?.settings||preference;
     showSelection(preference?.model||legacy?.classifier_model,preference?.model?preference.reasoning:legacy?.classifier_reasoning);
-    if(restored)accept(restored);else render();
+    if(restored)accept(restored);else {
+      if(params.has('new') && params.get('from')){
+        const source=await request('/api/selection/session/'+encodeURIComponent(params.get('from')));
+        mesh=source.mesh;
+        $('message').value=source.initial_request;
+      }else if(params.get('mesh'))mesh=await request('/api/mesh-info/'+encodeURIComponent(params.get('mesh')));
+      render();if(mesh)await loadMeshPreview();
+    }
   }catch(e){error(e);}
 }
 init();

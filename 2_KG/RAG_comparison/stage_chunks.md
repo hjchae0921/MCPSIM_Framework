@@ -2,9 +2,9 @@
 
 DOLFINx 0.10.0, Basix 0.10.0 and UFL 2025.2.1 supply the API references. The [source inventory](sources.json) records the official documentation revisions, the Python sources used for the shared index and their checksums.
 
-Each procedure item retrieves three APIs by cosine similarity over the same 366 descriptions used for graph retrieval. Each link below opens the Markdown supplied for that API. Within a stage, repeated hits contribute their chunk only at the first occurrence.
+Each procedure item retrieves three APIs by cosine similarity over the 366 APIs indexed for the document comparison. The tables record the original comparison. The command below uses the current stage prompts and resolves the indexed API names against the current graph embeddings. Each link opens the Markdown supplied for that API. Within a stage, repeated hits contribute their chunk only at the first occurrence.
 
-From the repository root, `python main.py rag-context mesh` prints the mesh stage context. Add `--rankings` to print the scores. To regenerate the chunks from the bundled [official HTML](official_html), run `pip install -r 2_Coder/RAG_comparison/requirements.txt` followed by `python 2_Coder/RAG_comparison/chunk.py`.
+From the repository root, `python main.py rag-context mesh` prints the mesh stage context. Add `--rankings` to print the scores. To regenerate the chunks from the bundled [official HTML](official_html), run `pip install -r 2_KG/RAG_comparison/requirements.txt` followed by `python 2_KG/RAG_comparison/chunk.py`.
 
 ## 1. Mesh
 

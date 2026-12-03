@@ -2,12 +2,6 @@ const params = new URLSearchParams(location.search);
 const sessionId = params.get('session');
 const runId = params.get('run');
 const byId = id => document.getElementById(id);
-const labels = {
-  ko: ['어떤 방정식으로 문제를 푸는가?', '지배방정식', '구성방정식', '약형식',
-       '어떤 경계조건을 적용했는가?', '해를 어떤 함수공간으로 찾는가?', '컴퓨터는 어떤 방법으로 푸는가?'],
-  en: ['Which equations do we use to solve the problem?', 'Governing equations', 'Constitutive equations', 'Weak form',
-       'Which boundary conditions are applied?', 'In which function space do we seek the solution?', 'How does the computer solve the problem?'],
-};
 const runPath = [sessionId, runId].map(encodeURIComponent).join('/');
 const captions = {
   ko: {mesh:'Gmsh 형상', contour:'등치도',
@@ -19,12 +13,19 @@ const captions = {
        noMesh:'The Gmsh geometry could not be displayed.', noContour:'No saved contours are available.',
        imageError:'The selected contour image could not be loaded.'},
 };
+for (const language of ['ja', 'zh', 'de']) {
+  captions[language] = Object.fromEntries(Object.entries(captions.en).map(
+    ([key, label]) => [key, reportLabel(language, captions.ko[key], label)]));
+}
+let geometryData;
 let meshState = 'loading';
 let contourState = 'loading';
 let contourOptions = [];
-let resultAnalysis;
+let reportData;
+const contourView = new ContourView(byId('contour-image'));
 
 function selectReportedContour() {
+  const resultAnalysis = reportData?.result_fields?.[0];
   const choice = byId('contour-choice');
   const index = contourOptions.findIndex(({name, image}) =>
     name === resultAnalysis?.field && image.mode === resultAnalysis.mode);
@@ -51,8 +52,9 @@ function updateFigures(language) {
     byId('contour-image').alt = t.contour + ' — ' + choice.selectedOptions[0].textContent;
   }
   const selected = contourOptions[choice.selectedIndex];
-  byId('contour-analysis').hidden = !(resultAnalysis && selected?.name === resultAnalysis.field &&
-    selected.image.mode === resultAnalysis.mode && contourState === '');
+  if (selected) contourView.update(runPath, selected.image, choice.selectedOptions[0].textContent, selected.unit, language,
+    [reportLabel(language,'그림 보기','Show image'), reportLabel(language,'3D로 회전','Rotate in 3D')]);
+
 }
 
 // Draw an orthographic view from the same Gmsh surface on browsers without WebGL.
@@ -90,6 +92,7 @@ async function loadGeometry() {
     const response = await fetch('/api/report/mesh/' + runPath);
     if (!response.ok) throw new Error('Missing geometry');
     const data = await response.json();
+    geometryData = data;
     frame.hidden = false;
     if (canvas.getContext('webgl', {antialias:true, preserveDrawingBuffer:true})) {
       const viewer = new MeshViewer(canvas, byId('geometry-axes'), () => {});
@@ -114,6 +117,7 @@ async function loadGeometry() {
       frame.classList.add('static-view');
     }
     meshState = '';
+    drawReportMeshes();
   } catch {
     frame.hidden = true;
     meshState = 'noMesh';
@@ -127,12 +131,16 @@ async function loadContours() {
     const response = await fetch('/api/codegen/artifact/' + runPath + '/results/manifest.json');
     if (!response.ok) throw new Error('Missing manifest');
     const manifest = await response.json();
-    contourOptions = (manifest.fields || []).flatMap(field => (field.images || []).map(image => ({name:field.name, image})));
+    contourOptions = (manifest.fields || []).flatMap(field => (field.images || []).map(image => ({name:field.name, unit:field.unit, image})));
     if (!contourOptions.length) throw new Error('Missing contour');
+    contourOptions.push(...(reportData?.derived_contours || []));
+    choice.replaceChildren();
     for (const [index] of contourOptions.entries()) choice.add(new Option('', String(index)));
     choice.hidden = contourOptions.length < 2;
     choice.onchange = () => {
-      const item = contourOptions[choice.selectedIndex].image;
+      const selected=contourOptions[choice.selectedIndex];
+      if (!selected) return;
+      const item = selected.image;
       picture.hidden = true;
       contourState = 'loading';
       updateFigures(byId('language').value);
@@ -155,96 +163,29 @@ async function loadContours() {
   }
 }
 
-function paragraphs(parent, text) {
-  // Keep standalone equations intact when the model uses multiple lines of LaTeX.
-  const parts = text.split(/(\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$)/);
-  for (const [index, part] of parts.entries()) {
-    if (index % 2 === 1) {
-      parent.append(math(part.slice(2, -2)));
-    } else {
-      for (const line of part.split(/\n+/)) {
-        if (line.trim()) parent.append(replyText(line.trim(), 'p', ''));
-      }
-    }
-  }
-}
-function boundaryTable(rows, language) {
-  const table = el('table', 'boundary-table');
-  const headings = language === 'ko' ? ['경계 영역', '조건 종류', '성분과 조건값']
-                                     : ['Boundary region', 'Condition type', 'Components and values'];
-  const head = table.createTHead().insertRow();
-  for (const label of headings) {
-    const cell = el('th', '', label);
-    cell.scope = 'col';
-    head.append(cell);
-  }
-  const body = table.createTBody();
-  for (const row of rows) {
-    const tr = body.insertRow();
-    tr.insertCell().textContent = row.region;
-    for (const value of [row.kind, row.condition]) tr.insertCell().append(replyText(value, 'span', ''));
-  }
-  return table;
-}
-
-function display(report) {
-  const introduction = byId('introduction');
-  const formulation = byId('formulation');
-  const method = byId('solution-method');
-  const {text, equations, language} = report;
-  const titles = labels[language];
-  byId('report').hidden = false;
-  byId('report-title').replaceChildren(replyText(text.title, 'span', ''));
-  introduction.replaceChildren();
-  paragraphs(introduction, text.introduction);
-  formulation.replaceChildren(el('h2', '', titles[0]));
-  method.replaceChildren();
-  for (const [i, key] of ['governing', 'constitutive', 'weak_form'].entries()) {
-    if (!equations[key].length) continue;
-    const section = el('section');
-    section.append(el('h3', '', titles[i + 1]));
-    const applied = key === 'weak_form' && equations.applied_weak_form?.length;
-    for (const equation of applied ? equations.applied_weak_form : equations[key]) section.append(math(equation));
-    paragraphs(section, text[key]);
-    formulation.append(section);
-  }
-  for (const [i, key] of ['boundary_conditions', 'function_space', 'numerical_method'].entries()) {
-    if (!text[key]) continue;
-    method.append(el('h2', '', titles[i + 4]));
-    if (key === 'boundary_conditions' && report.boundary_rows?.length) {
-      method.append(boundaryTable(report.boundary_rows, language));
-    }
-    paragraphs(method, text[key]);
-  }
-  document.title = byId('report-title').innerText;
-  resultAnalysis = report.result_analysis;
-  const analysis = byId('contour-analysis');
-  analysis.replaceChildren();
-  if (resultAnalysis) {
-    analysis.append(el('h2', '', language === 'ko' ? '결과 그림 읽기' : 'Reading the contour'));
-    paragraphs(analysis, resultAnalysis.text);
-    selectReportedContour();
-  }
-  updateFigures(language);
-}
 async function loadReport() {
   const language = byId('language').value;
-  document.documentElement.lang = language;
-  byId('back').textContent = language === 'ko' ? '← 해석 화면' : '← Simulation';
-  byId('print').textContent = language === 'ko' ? '인쇄 / PDF 저장' : 'Print / Save PDF';
-  byId('retry').textContent = language === 'ko' ? '다시 시도' : 'Retry';
+  document.documentElement.lang = language === 'zh' ? 'zh-Hans' : language;
+  byId('contour').querySelector('figcaption span').textContent = reportLabel(language, 'Result', 'Result');
+  byId('language').setAttribute('aria-label', reportLabel(language, '보고서 언어', 'Report language'));
+  byId('back').textContent = reportLabel(language, '← 해석 화면', '← Simulation');
+  byId('print').textContent = reportLabel(language, '인쇄 / PDF 저장', 'Print / Save PDF');
+  byId('retry').textContent = reportLabel(language, '다시 시도', 'Retry');
   byId('status').hidden = false;
-  byId('status').textContent = language === 'ko' ? '확정한 카드와 풀이 코드에서 보고서를 준비하고 있습니다…' : 'Preparing the report from the approved cards and solver code…';
+  byId('status').textContent = reportLabel(language, '해석 보고서를 준비하고 있습니다…', 'Preparing the simulation report…');
   byId('report').hidden = true;
   updateFigures(language);
+  byId('latex-source').hidden = true;
   byId('print').hidden = byId('retry').hidden = true;
   byId('language').disabled = true;
   try {
     const response = await fetch('/api/report', {method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({session_id:sessionId, run_id:runId, language})});
+      body:JSON.stringify({session_id:sessionId, run_id:runId, language, report_model:params.get('model') || undefined})});
     const report = await response.json();
     if (!response.ok) throw new Error(report.error);
+    reportData=report;
     display(report);
+    await loadContours();
     byId('status').hidden = true;
     byId('print').hidden = false;
   } catch (error) {
@@ -255,9 +196,14 @@ async function loadReport() {
   }
 }
 byId('back').href = '/?' + new URLSearchParams({session:sessionId});
-byId('language').onchange = loadReport;
+if (Object.hasOwn(captions, params.get('lang'))) byId('language').value = params.get('lang');
+byId('language').onchange = () => {
+  const url = new URL(location.href);
+  url.searchParams.set('lang', byId('language').value);
+  history.replaceState(null, '', url);
+  loadReport();
+};
 byId('retry').onclick = loadReport;
-byId('print').onclick = () => window.print();
+byId('print').onclick = exportReport;
 loadReport();
-loadGeometry();
-loadContours();
+const geometryReady = loadGeometry();

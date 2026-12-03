@@ -150,6 +150,7 @@ class CodegenService:
             cards["mesh"]["mesh"]["path"] = str(folder / "input/mesh.msh")
             write_json(folder / "report_context.json", {
                 "initial_request": state.get("initial_request"),
+                "derived_fields": state.get("derived_fields", []),
                 "governing_equations": state["formulation"].get("governing_equations"),
             })
             sources = templates()
@@ -158,6 +159,8 @@ class CodegenService:
                 (folder / "templates").mkdir(exist_ok=True)
                 write_json(folder / "cards" / f"{stage}.json", cards[stage])
                 (folder / "templates" / f"{stage}.txt").write_text(sources[stage])
+            if "derived_fields" in state:
+                write_json(folder / "cards" / "derived_fields.json", state["derived_fields"])
             write_json(
                 folder / "input.json", {"cards": cards, "templates": sources, "settings": settings}
             )

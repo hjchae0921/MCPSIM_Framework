@@ -8,8 +8,8 @@ PROJECT_ROOT = CODER_ROOT.parent
 
 
 def worker_environment():
-    """Make both source trees importable when a worker starts in a run directory."""
-    paths = [str(PROJECT_ROOT / "1_HITL"), str(CODER_ROOT)]
+    """Make the three workflow stages importable when a worker starts in a run directory."""
+    paths = [str(PROJECT_ROOT / "1_HITL"), str(CODER_ROOT), str(PROJECT_ROOT / "3_Reporter")]
     for path in os.environ.get("PYTHONPATH", "").split(os.pathsep):
         if path:
             paths.append(os.path.abspath(path))

@@ -26,16 +26,6 @@ def space_targets(selection):
         f"unknowns.{name}.{key}"
         for name in selection["problem"]["unknowns"]
         for key in ("quantity", "shape", "function_space.family", "function_space.degree")
-    ] + [
-        "state_variables." + key
-        for key in (
-            "name",
-            "symbol",
-            "shape",
-            "unit",
-            "function_space.family",
-            "function_space.degree",
-        )
     ]
 
 

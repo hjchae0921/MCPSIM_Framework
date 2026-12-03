@@ -20,18 +20,9 @@ class Unknown(Record):
     function_space: Space
 
 
-class StateVariable(Record):
-    name: Text
-    symbol: Text
-    shape: list[Dimension]
-    unit: str
-    function_space: Space
-
-
 class FunctionSpaceCard(Record):
     unknowns: Annotated[list[Unknown], Field(min_length=1)]
     coupling_type: CouplingType
-    state_variables: list[StateVariable]
 
     @field_validator("coupling_type", mode="before")
     @classmethod
@@ -40,9 +31,9 @@ class FunctionSpaceCard(Record):
 
     @model_validator(mode="after")
     def unique_names(self):
-        names = [field.name for field in self.unknowns + self.state_variables]
+        names = [field.name for field in self.unknowns]
         if len(set(names)) != len(names):
-            raise ValueError("Unknown and state-variable names must be distinct.")
+            raise ValueError("Primary unknown names must be distinct.")
         return self
 
 
@@ -65,29 +56,9 @@ class PartialUnknown(Record):
     function_space: PartialSpace
 
 
-class PartialState(Record):
-    name: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$")]
-    symbol: Text | None
-    shape: list[Dimension] | None
-    unit: str | None
-    function_space: PartialSpace
-
-
 class Option(Record):
     label: Text
     description: Text
-
-
-class PartialCard(Record):
-    state_variables: list[PartialState] | None
-
-    @model_validator(mode="after")
-    def distinct_names(self):
-        names = list(self.unknowns.model_dump(by_alias=True))
-        names += [state.name for state in self.state_variables or []]
-        if len(set(names)) != len(names):
-            raise ValueError("Unknown and state-variable names must be distinct.")
-        return self
 
 
 def response_model(selection):
@@ -100,32 +71,23 @@ def response_model(selection):
     )
     Card = create_model(
         "PartialFunctionSpaceCard",
-        __base__=PartialCard,
+        __base__=Record,
         __doc__=(
             "Fill supported judgments. Null marks genuine uncertainty; [] and degree zero are"
             " resolved values."
         ),
         unknowns=(Unknowns, ...),
     )
-    paths = [p for p in space_targets(selection) if p.startswith("unknowns.")]
+    paths = space_targets(selection)
     Target = Enum(
         "FunctionSpaceTarget",
-        {f"item_{i}": p for i, p in enumerate([*paths, "state_variables", "formulation"])},
+        {f"item_{i}": p for i, p in enumerate([*paths, "formulation"])},
         type=str,
     )
-    StateTarget = Annotated[
-        str,
-        Field(
-            pattern=(
-                r"^state_variables\.[a-z][a-z0-9_]*\."
-                r"(symbol|shape|unit|function_space\.(family|degree))$"
-            )
-        ),
-    ]
     Ambiguity = create_model(
         "FunctionSpaceAmbiguity",
         __base__=Record,
-        target=(Target | StateTarget, ...),
+        target=(Target, ...),
         explanation=(
             Text,
             Field(
@@ -166,37 +128,24 @@ def assemble_draft(assessment, selection):
             for name in selection["problem"]["unknowns"]
         ],
         "coupling_type": normalized_coupling(selection["problem"]["coupling"]["type"]),
-        "state_variables": deepcopy(raw["state_variables"]),
     }
 
 
 def unresolved_targets(card):
     missing = []
-    groups = [("unknowns", card["unknowns"])]
-    if card["state_variables"] is None:
-        missing.append("state_variables")
-    else:
-        groups.append(("state_variables", card["state_variables"]))
-    for scope, fields in groups:
-        for field in fields:
-            prefix = scope + "." + field["name"]
-            keys = ("quantity", "shape") if scope == "unknowns" else ("symbol", "shape", "unit")
-            missing += [prefix + "." + key for key in keys if field[key] is None]
-            missing += [
-                prefix + ".function_space." + key
-                for key in ("family", "degree")
-                if field["function_space"][key] is None
-            ]
+    for field in card["unknowns"]:
+        prefix = "unknowns." + field["name"]
+        missing += [prefix + "." + key for key in ("quantity", "shape") if field[key] is None]
+        missing += [
+            prefix + ".function_space." + key
+            for key in ("family", "degree")
+            if field["function_space"][key] is None
+        ]
     return missing
 
 
 def select_question(assessment, card):
     missing = unresolved_targets(card)
-    states = {s["name"] for s in card["state_variables"] or []}
-    for ambiguity in assessment["ambiguities"]:
-        target = ambiguity["target"]
-        if target.startswith("state_variables.") and target.split(".")[1] not in states:
-            raise ValueError("An internal-state ambiguity must target a declared state variable.")
     item = next((a for a in assessment["ambiguities"] if a["target"] == "formulation"), None)
     if item is not None:
         return {
@@ -232,14 +181,19 @@ def empty_card(selection):
             }
             for name in selection["problem"]["unknowns"]
         },
-        "state_variables": None,
     }
 
 
 def provider_reply(turn, selection):
     """Replay judgments and adapt legacy turns without rewriting their checkpoints."""
     if "assessment" in turn:
-        return turn["assessment"]
+        assessment = deepcopy(turn["assessment"])
+        assessment["card"].pop("state_variables", None)
+        assessment["ambiguities"] = [
+            item for item in assessment["ambiguities"]
+            if item["target"].split(".")[0] != "state_variables"
+        ]
+        return assessment
     value = turn["response"]
     if "proposed_card" in value:
         card = value["proposed_card"]
@@ -249,15 +203,14 @@ def provider_reply(turn, selection):
                     u["name"]: {k: deepcopy(v) for k, v in u.items() if k != "name"}
                     for u in card["unknowns"]
                 },
-                "state_variables": deepcopy(card["state_variables"]),
             },
             "explanation": value.get("explanation", ""),
             "ambiguities": [],
         }
     items = []
     for target in value.get("targets", []):
-        if target.startswith("state_variables."):
-            target = "state_variables"
+        if target.split(".")[0] == "state_variables":
+            continue
         items.append(
             {
                 "target": target,

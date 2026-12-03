@@ -10,6 +10,7 @@ import json
 from math import prod
 from pathlib import Path
 import re
+import logging
 
 import numpy as np
 
@@ -37,8 +38,9 @@ def load_field(folder, item):
             raise ValueError("Invalid result data path.")
         if file.suffix == ".vtu":
             grid = pv.read(file)
-            association = "point"
-            values = np.asarray(grid.point_data[item["array"]])
+            association = item.get("association", "point")
+            arrays = grid.point_data if association == "point" else grid.cell_data
+            values = np.asarray(arrays[item["array"]])
         else:
             with np.load(file, allow_pickle=False) as data:
                 grid = pv.UnstructuredGrid(data["topology"], data["cell_types"], data["points"])
@@ -78,14 +80,20 @@ def plot(surface, mode, label, association, limits, item, title, path, view=None
         plotter.set_background("white")
         plotter.add_text(title + " - " + label + (f"  [{view}]" if view else ""),
                          font_size=15, color="#263750")
-        plotter.add_mesh(
+        actor = plotter.add_mesh(
             surface,
             scalars=mode,
             preference=association,
             cmap="coolwarm",
             clim=limits,
-            lighting=False,
-            show_edges=False,
+            lighting=True,
+            ambient=0.72,
+            diffuse=0.28,
+            specular=0,
+            show_edges=True,
+            edge_color="#354254",
+            edge_opacity=0.30,
+            line_width=1,
             interpolate_before_map=association == "point",
             scalar_bar_args={
                 "title": label + ((" (" + item["unit"] + ")") if item.get("unit") else " (solver values)"),
@@ -108,6 +116,23 @@ def plot(surface, mode, label, association, limits, item, title, path, view=None
         plotter.enable_parallel_projection()
         plotter.reset_camera()
         plotter.screenshot(str(path))
+        if view is None:
+            # The print figure keeps its title, axes and scale. In the interactive
+            # view the page supplies the scale, independent of the camera.
+            plotter.remove_scalar_bar()
+            plotter.hide_axes()
+            # vtk.js supports opacity on line actors, but not VTK's edge opacity.
+            actor.prop.show_edges = False
+            plotter.add_mesh(surface.extract_all_edges(), color="#354254",
+                             opacity=0.30, line_width=1, lighting=False, scalars=None,
+                             show_scalar_bar=False)
+            scene = path.with_suffix(".vtksz")
+            try:
+                plotter.trame.export_vtksz(scene)
+            except Exception:
+                logging.exception("Could not export interactive scene %s", scene)
+            else:
+                return scene.name
     finally:
         plotter.close()
 
@@ -142,12 +167,16 @@ def render(run_dir):
             surface = grid.extract_surface(algorithm="dataset_surface")
             images = []
             for mode, label, data in modes:
+                if report.get("source") == "derived_vtu" and mode.startswith("component_"):
+                    continue
                 low, high, limits = limits_of(data)
                 filename = f"field_{i}_{mode}.png"
-                plot(surface, mode, label, association, limits, item, title_of(item, i),
-                     folder / filename)
+                scene = plot(surface, mode, label, association, limits, item, title_of(item, i),
+                             folder / filename)
                 images.append({"mode": mode, "label": label, "path": "results/" + filename,
-                               "min": low, "max": high})
+                               "range": list(limits), "min": low, "max": high})
+                if scene:
+                    images[-1]["scene"] = "results/" + scene
             item.update(status="succeeded", images=images)
             item.pop("error", None)
         except Exception as error:
@@ -181,7 +210,12 @@ def region_statistics(mesh_path, points, data):
             if not len(coords):
                 continue
             distance, index = tree.query(coords)
-            index = index[distance <= 1e-6 * scale]
+            tolerance = 1e-6 * scale
+            # A complete, unique coordinate mapping is needed for regional statistics.
+            # Discontinuous fields can have different values at coincident points.
+            if (np.any(distance > tolerance) or
+                    np.any(tree.query(coords, k=2)[0][:, 1] <= tolerance)):
+                continue
             if not len(index):
                 continue
             values = data[index]
@@ -233,6 +267,7 @@ def render_views(run_dir, name, mode):
         "mode": mode,
         "label": label,
         "source_file": item["files"][0],
+        "association": association,
         "array": item.get("array"),
         "colormap": report.get("colormap", "coolwarm"),
         "color_range": [limits[0], limits[1]],

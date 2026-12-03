@@ -34,7 +34,8 @@
   "formulation": {
     "governing_equations": [
       "-\\nabla_0\\cdot\\mathbf P(\\mathbf F)=\\mathbf B\\quad \\text{in }\\Omega_0",
-      "\\mathbf u=\\bar{\\mathbf u}\\quad \\text{on }\\Gamma_{0,D},\\qquad \\mathbf P\\mathbf N=\\bar{\\mathbf T}\\quad \\text{on }\\Gamma_{0,N}"
+      "\\mathbf u=\\bar{\\mathbf u}\\quad \\text{on }\\Gamma_{0,D},\\qquad \\mathbf P\\mathbf N=\\bar{\\mathbf T}\\quad \\text{on }\\Gamma_{0,N}",
+      "\\mathbf P\\mathbf N=-\\mathbf K_R(\\mathbf u-\\mathbf u_R)\\quad\\text{on }\\Gamma_{0,R}"
     ],
     "weak_form": [
       {
@@ -42,17 +43,17 @@
         "unknown": "\\mathbf u",
         "test_function": "\\mathbf v",
         "type": "nonlinear",
-        "residual": "F(\\mathbf u;\\mathbf v)=\\int_{\\Omega_0}\\mathbf P(\\mathbf F):\\nabla_0\\mathbf v\\,dV-\\int_{\\Omega_0}\\mathbf B\\cdot\\mathbf v\\,dV-\\int_{\\Gamma_{0,N}}\\bar{\\mathbf T}\\cdot\\mathbf v\\,dS=0",
-        "jacobian": "J(\\mathbf u;\\delta\\mathbf u,\\mathbf v)=D_\\mathbf uF[\\delta\\mathbf u]"
+        "residual": "R(\\mathbf u;\\mathbf v)=\\int_{\\Omega_0}\\mathbf P(\\mathbf F):\\nabla_0\\mathbf v\\,dV-\\int_{\\Omega_0}\\mathbf B\\cdot\\mathbf v\\,dV-\\int_{\\Gamma_{0,N}}\\bar{\\mathbf T}\\cdot\\mathbf v\\,dS+\\int_{\\Gamma_{0,R}}[\\mathbf K_R(\\mathbf u-\\mathbf u_R)]\\cdot\\mathbf v\\,dS=0",
+        "jacobian": "D_{\\mathbf u}R(\\mathbf u;\\delta\\mathbf u,\\mathbf v)=\\left.\\frac{\\mathrm d}{\\mathrm ds}R(\\mathbf u+s\\,\\delta\\mathbf u;\\mathbf v)\\right|_{s=0}=\\int_{\\Omega_0}\\mathbb A(\\mathbf F)[\\nabla_0\\delta\\mathbf u]:\\nabla_0\\mathbf v\\,dV+\\int_{\\Gamma_{0,R}}(\\mathbf K_R\\delta\\mathbf u)\\cdot\\mathbf v\\,dS"
       }
     ],
     "kinematics": [
       "\\mathbf F=\\mathbf I+\\nabla_0\\mathbf u,\\quad J=\\det\\mathbf F>0"
     ],
     "constitutive": [
-      "\\psi=\\frac\\mu2(\\mathbf F:\\mathbf F-3)-\\mu\\ln J+\\frac\\lambda2(\\ln J)^2",
-      "\\mathbf P=\\partial\\psi/\\partial\\mathbf F=\\mu(\\mathbf F-\\mathbf F^{-T})+\\lambda\\ln J\\mathbf F^{-T}",
-      "\\mathbf P\\mathbf N|_{\\Gamma_{0,N}}=\\bar{\\mathbf T}"
+      "\\psi(\\mathbf F)=\\frac{\\mu}{2}(\\mathbf F:\\mathbf F-3)-\\mu\\ln J+\\frac{\\lambda}{2}(\\ln J)^2",
+      "\\mathbf P(\\mathbf F)=\\frac{\\partial\\psi}{\\partial\\mathbf F}=\\mu(\\mathbf F-\\mathbf F^{-T})+\\lambda\\ln J\\,\\mathbf F^{-T}",
+      "\\mathbb A(\\mathbf F)[\\mathbf H]=D_{\\mathbf F}\\mathbf P(\\mathbf F)[\\mathbf H]=\\mu\\mathbf H+(\\mu-\\lambda\\ln J)\\mathbf F^{-T}\\mathbf H^T\\mathbf F^{-T}+\\lambda(\\mathbf F^{-T}:\\mathbf H)\\mathbf F^{-T}"
     ],
     "constitutive_parameters": [
       {
@@ -69,6 +70,16 @@
         "name": "prescribed_nominal_traction",
         "symbol": "\\bar{\\mathbf T}",
         "kind": "neumann"
+      },
+      {
+        "name": "robin_stiffness",
+        "symbol": "\\mathbf K_R",
+        "kind": "robin"
+      },
+      {
+        "name": "robin_reference_displacement",
+        "symbol": "\\mathbf u_R",
+        "kind": "robin"
       }
     ],
     "source_parameters": [
