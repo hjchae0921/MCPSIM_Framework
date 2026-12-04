@@ -1,6 +1,6 @@
 """Coder contexts for the two retrieval baselines, using the common stage protocol."""
 
-DEFAULT_MODE = "card-only"
+DEFAULT_MODE = "rag"
 
 
 class ComparisonRetriever:
