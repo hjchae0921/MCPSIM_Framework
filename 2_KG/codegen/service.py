@@ -255,7 +255,7 @@ class CodegenService:
             raise CodegenError("알 수 없는 코드 생성 단계입니다.", 404)
         folder = self.path(session_id, run_id)
         status = json.loads((folder / "status.json").read_text())
-        digest = status["settings"]["retrieval"]["assets"]["api_graph.json"]
+        digest = status["settings"]["retrieval"]["assets"].get("api_graph.json")
         recorded = json.loads(self.artifact(session_id, run_id, f"{number}_{name}/retrieval.json")
                               .read_text())
         ids = json.loads(self.artifact(session_id, run_id, f"{number}_{name}/graph_ids.json")
