@@ -60,7 +60,7 @@ def run(folder, backend=None, *, generate=None, render_contours=True):
         write_json(folder / "status.json", status)
 
     try:
-        update(status="running", message="Reading the API knowledge graph and saved embeddings.")
+        update(status="running", message="Preparing the coder inputs.")
         if backend is None:
             from common.models import profile, credentials, OPENROUTER_URL
 
@@ -109,7 +109,7 @@ def run(folder, backend=None, *, generate=None, render_contours=True):
             stage_status.update(status="retrieving", attempt=0)
             update(
                 current_stage=stage,
-                message=f"{number}/{len(STAGES)} {stage}: Searching the KG with Procedure.",
+                message=f"{number}/{len(STAGES)} {stage}: Preparing the stage context.",
             )
             source = sources[stage]
             queries = procedure(source)

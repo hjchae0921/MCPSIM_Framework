@@ -10,6 +10,7 @@ import re
 import numpy as np
 
 from codegen.ranking import TOP_K, rank_queries
+from .comparison import ComparisonRetriever, selected_mode
 from .api_context import API_KINDS, build_records, compressed, facts_only
 
 MODEL = "text-embedding-3-large"
@@ -41,7 +42,19 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def configuration():
+def configuration(mode=None):
+    mode = selected_mode() if mode is None else mode
+    if mode == "card-only":
+        return {"mode": mode, "top_k": 0, "hops": 0, "assets": {}}
+    if mode == "rag":
+        from RAG_comparison.retrieve import HERE
+
+        files = [HERE / "api_index.json", ASSETS / "api_names.json",
+                 ASSETS / "api_embeddings.npz", ASSETS / "procedure_embeddings.npz"]
+        return {"mode": mode, "top_k": TOP_K, "hops": 0, "embedding_model": MODEL,
+                "assets": {path.name: sha(path) for path in files}}
+    if mode != "kg":
+        raise ValueError(f"Unknown coder retrieval mode: {mode}")
     return {
         "payload_format": "api_contracts_with_dataflow",
         "top_k": TOP_K,
@@ -140,8 +153,12 @@ class GraphRetriever:
 
     @classmethod
     def load(cls, expected=None):
-        if expected is not None and expected != configuration():
+        # Earlier KG snapshots predate the mode field. Replay the recorded method.
+        mode = selected_mode() if expected is None else expected.get("mode", "kg")
+        if expected is not None and expected != configuration(mode):
             raise ValueError("Retrieval assets changed after the run was created")
+        if mode != "kg":
+            return ComparisonRetriever(mode)
         graph = json.loads((ASSETS / "api_graph.json").read_text())
         names = {v: k for k, v in json.loads((ASSETS / "api_names.json").read_text()).items()}
         if any(e["kind"] == "IS_VALID_INPUT_TO" for e in graph["edges"]):

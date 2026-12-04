@@ -190,6 +190,14 @@ class RunGraphView {
       b.dataset.status=s.status;
     }
     // Always show the KG version this run searched, never a re-ranking on another version.
+    const method=run.settings.retrieval.mode;
+    if(method==='card-only' || method==='rag'){
+      this.heading.textContent=method==='rag'?'문서 RAG':'Card-only';
+      this.canvas.hidden=true;
+      this.replayButton.hidden=true;
+      this.note.hidden=true;
+      return;
+    }
     const version=run.settings.retrieval.assets['api_graph.json'];
     const dir=(run.stages.findIndex(s=>s.name===stage)+1)+'_'+stage+'/';
     const files=new Set((run.artifacts||[]).map(a=>a.path));
